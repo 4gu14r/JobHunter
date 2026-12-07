@@ -152,3 +152,27 @@ Ao abrir uma nova conversa, anexar este arquivo e dizer:
 
 > “Vamos continuar o JobHunter a partir deste documento. Leia o estado e siga os próximos passos, mantendo o objetivo simples: receber o e-mail, entrar no LinkedIn, acessar o portal e enviar a candidatura. Não crie soluções temporárias como substituto das correções permanentes.”
 
+
+## REGRA DE NAVEGAÇÃO DINÂMICA — DEFINIÇÃO OFICIAL
+
+O ponto inicial do JobHunter é sempre a oportunidade recebida por e-mail.
+
+O agente deve extrair e abrir o link original da oportunidade. Não deve presumir que o LinkedIn será uma etapa obrigatória ou intermediária.
+
+O link pode direcionar diretamente ao LinkedIn, ao site da empresa, a um ATS como Senior, Gupy, Workday, InfoJobs ou a outro portal.
+
+O Browser Use e o Gemini devem interpretar a navegação real, acompanhar redirecionamentos, identificar o destino e conduzir a candidatura.
+
+Adaptadores específicos devem ser utilizados quando disponíveis. Para portais ainda não suportados, o agente deve utilizar sua capacidade geral de navegação e interpretação, respeitando as regras de preenchimento, segurança e confirmação.
+
+O fluxo oficial é:
+
+Gmail -> extração do link -> análise Gemini -> abertura do link original ->
+navegação dinâmica -> identificação do portal -> candidatura ->
+confirmação -> registro SQLite.
+
+O LinkedIn é um dos possíveis destinos e uma prioridade de implementação,
+mas nunca uma etapa obrigatória para todas as vagas.
+
+Manter o desenvolvimento simples, focado na conclusão de uma candidatura
+real por vez, sem criar etapas artificiais ou arquitetura desnecessária.
