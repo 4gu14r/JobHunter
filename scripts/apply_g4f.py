@@ -185,6 +185,7 @@ def classify_result(report: str) -> str:
         "candidatura concluída com sucesso",
         "application submitted successfully",
         "inscrição confirmada",
+        "candidatura registrada no histórico do senior",
     )):
         return "submitted_confirmed"
     return "finished_without_submission_confirmation"
@@ -725,15 +726,31 @@ async def human_consent_handoff(browser: Browser, report: str) -> str:
 
         today = datetime.now().astimezone().strftime("%d/%m/%Y")
         lines = body.splitlines()
+
         for index, line in enumerate(lines):
-            if "ASSISTENTE TECNICO ADMINIST" in line.upper():
-                block = "\n".join(lines[index:index + 7])
-                if today in block and "Concluída" in block:
-                    return report + (
-                        f"\nCANDIDATURA ENVIADA COM SUCESSO — Senior registra "
-                        f"Assistente Técnico Administrativo / G4F em {today} como Concluída.\n"
-                        + block
-                    )
+            if "ASSISTENTE TECNICO ADMINIST" not in line.upper():
+                continue
+
+            # A aba Candidatou-se é diferente da aba Rascunhos.
+            block = "\\n".join(lines[index:index + 8])
+
+            if today not in block:
+                continue
+
+            portal_status = None
+
+            if re.search(r"\\bEm andamento\\b", block, re.I):
+                portal_status = "Em andamento"
+            elif re.search(r"\\bConcluída\\b", block, re.I):
+                portal_status = "Concluída"
+
+            if portal_status:
+                return report + (
+                    f"\\nCANDIDATURA REGISTRADA NO HISTÓRICO DO SENIOR — "
+                    f"Assistente Técnico Administrativo / G4F em {today}. "
+                    f"Situação no portal: {portal_status}.\\n"
+                    + block
+                )
 
         # If no submitted record exists, see whether the portal still retains a draft.
         if await page.get_by_text("Rascunhos", exact=True).count() == 1:
