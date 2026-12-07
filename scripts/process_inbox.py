@@ -1,0 +1,248 @@
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from dotenv import load_dotenv
+
+load_dotenv(PROJECT_ROOT / ".env")
+
+from app.email.gmail import GmailConnector
+from app.ai.vacancy_analyzer import VacancyAnalyzer
+from app.ai.local_filter import classify_email
+from app.database.repository import JobHunterRepository
+
+REQUEST_INTERVAL = 5
+MAX_ATTEMPTS = 5
+
+
+def configure_logging():
+    log_dir = PROJECT_ROOT / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        handlers=[
+            logging.FileHandler(log_dir / "worker.log", encoding="utf-8"),
+            logging.StreamHandler(),
+        ],
+    )
+
+
+def is_rate_limit(error):
+    message = str(error).upper()
+    return "429" in message or "RESOURCE_EXHAUSTED" in message
+
+
+def retry_delay(error):
+    message = str(error)
+
+    match = re.search(r"retryDelay['\"]?\s*:\s*['\"](\d+)s", message)
+    if match:
+        return int(match.group(1)) + 2
+
+    match = re.search(r"retry in ([\d.]+)s", message, re.IGNORECASE)
+    if match:
+        return int(float(match.group(1))) + 2
+
+    return 30
+
+
+def local_filter_result(reason):
+    return {
+        "is_job_opportunity": False,
+        "confidence": 100,
+        "company": None,
+        "position": None,
+        "location": None,
+        "salary": None,
+        "employment_type": None,
+        "requirements": [],
+        "benefits": [],
+        "application_url": None,
+        "application_deadline": None,
+        "summary": f"Descartado pelo filtro local: {reason}.",
+        "missing_information": [],
+    }
+
+
+def process_cycle(gmail, analyzer, repository, query, max_results):
+    recovered = repository.recover_interrupted()
+
+    if recovered:
+        logging.warning("Mensagens recuperadas: %s", recovered)
+
+    messages = gmail.list_recent_messages(
+        query=query,
+        max_results=max_results,
+    )
+
+    added = repository.enqueue(messages)
+
+    logging.info(
+        "Encontradas: %s | Adicionadas à fila: %s",
+        len(messages),
+        added,
+    )
+
+    last_request = 0.0
+
+    while True:
+        item = repository.next_pending()
+
+        if item is None:
+            break
+
+        message_id = item["message_id"]
+        subject = item.get("subject") or "(sem assunto)"
+        attempt = item["attempts"] + 1
+
+        if item["attempts"] >= MAX_ATTEMPTS:
+            repository.mark_failed(
+                message_id,
+                "Limite de tentativas excedido.",
+                retry=False,
+            )
+            continue
+
+        repository.mark_processing(message_id)
+
+        logging.info("Processando: %s (tentativa %s)", subject, attempt)
+
+        try:
+            message = gmail.get_message_content(message_id)
+
+            if not message["body"]:
+                repository.mark_failed(
+                    message_id,
+                    "Mensagem sem conteúdo textual.",
+                    retry=False,
+                )
+                continue
+
+            filter_reason = classify_email(
+                subject=message["subject"],
+                sender=message["sender"],
+            )
+
+            if filter_reason:
+                result = local_filter_result(filter_reason)
+                repository.complete(message, result)
+                logging.info("Filtro local: %s | %s", filter_reason, subject)
+                continue
+
+            elapsed = time.monotonic() - last_request
+
+            if last_request and elapsed < REQUEST_INTERVAL:
+                time.sleep(REQUEST_INTERVAL - elapsed)
+
+            last_request = time.monotonic()
+
+            result = analyzer.analyze_email(
+                subject=message["subject"],
+                sender=message["sender"],
+                body=message["body"],
+            )
+
+            repository.complete(message, result)
+
+            if result.get("is_job_opportunity") is True:
+                logging.info(
+                    "OPORTUNIDADE: %s | %s",
+                    result.get("company"),
+                    result.get("position"),
+                )
+            else:
+                logging.info("Não é uma oportunidade.")
+
+        except Exception as error:
+            logging.exception("Falha ao processar: %s", subject)
+
+            if attempt >= MAX_ATTEMPTS:
+                repository.mark_failed(
+                    message_id,
+                    str(error),
+                    retry=False,
+                )
+                continue
+
+            delay = (
+                retry_delay(error)
+                if is_rate_limit(error)
+                else min(10 * (2 ** (attempt - 1)), 120)
+            )
+
+            repository.mark_failed(
+                message_id,
+                str(error),
+                retry=True,
+            )
+
+            logging.warning("Nova tentativa em %s segundos.", delay)
+            time.sleep(delay)
+
+    logging.info("Estado da fila: %s", repository.queue_stats())
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Agente de processamento do JobHunter."
+    )
+
+    parser.add_argument("--query", default="newer_than:30d")
+    parser.add_argument("--max-results", type=int, default=100)
+    parser.add_argument("--watch", action="store_true")
+    parser.add_argument("--interval", type=int, default=300)
+
+    args = parser.parse_args()
+
+    if not 1 <= args.max_results <= 100:
+        parser.error("--max-results deve estar entre 1 e 100.")
+
+    if args.interval < 30:
+        parser.error("--interval deve ser de pelo menos 30 segundos.")
+
+    if os.getenv("JOBHUNTER_ALLOW_GEMINI", "").lower() != "true":
+        parser.error("Configure JOBHUNTER_ALLOW_GEMINI=true no arquivo .env.")
+
+    configure_logging()
+
+    gmail = GmailConnector()
+    analyzer = VacancyAnalyzer()
+    repository = JobHunterRepository()
+
+    logging.info("JobHunter iniciado.")
+
+    while True:
+        try:
+            process_cycle(
+                gmail,
+                analyzer,
+                repository,
+                args.query,
+                args.max_results,
+            )
+        except KeyboardInterrupt:
+            logging.info("JobHunter encerrado.")
+            break
+        except Exception:
+            logging.exception("Erro no ciclo de monitoramento.")
+
+        if not args.watch:
+            break
+
+        logging.info("Próxima verificação em %s segundos.", args.interval)
+        time.sleep(args.interval)
+
+
+if __name__ == "__main__":
+    main()

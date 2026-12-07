@@ -1,0 +1,59 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Ambientes
+.venv/
+venv/
+
+# Credenciais
+.env
+!.env.example
+secrets/
+config/*credentials*
+config/*token*
+*.pem
+*.key
+
+# Dados pessoais
+config/profile.yaml
+config/preferences.local.yaml
+
+# Banco e arquivos privados
+data/*
+!data/resumes/
+!data/browser-profile/
+data/resumes/*
+data/browser-profile/*
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+logs/*
+!logs/.gitkeep
+
+# Editor
+.vscode/
+.idea/
+data/profile/
+data/resumes/*.pdf
+data/browser-profile/
+data/application_workspace/
+.mypy_cache/
+.coverage
+htmlcov/
+.env.*
+data/
+logs/
+backups/
+**/browser-profile/
+*.log
+*.p12
+*.pfx
+*.pdf
+*.doc
+*.docx
