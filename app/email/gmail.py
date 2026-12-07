@@ -6,6 +6,7 @@ import html
 import re
 from pathlib import Path
 from typing import Any
+from html.parser import HTMLParser
 
 from google.auth.transport.requests import Request
 from google.auth.exceptions import RefreshError
@@ -20,6 +21,48 @@ CREDENTIALS_PATH = BASE_DIR / "secrets" / "gmail_oauth_client.json"
 TOKEN_PATH = BASE_DIR / "secrets" / "gmail_token.json"
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
+
+
+class _EmailHTMLParser(HTMLParser):
+    """Convert email HTML to text while preserving anchor destinations."""
+
+    BLOCK_TAGS = {"br", "p", "div", "li", "tr", "h1", "h2", "h3", "section"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.links: list[dict[str, str]] = []
+        self.anchor: dict[str, Any] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self.BLOCK_TAGS:
+            self.parts.append("\n")
+        if tag == "a":
+            href = dict(attrs).get("href") or ""
+            self.anchor = {"url": href.strip(), "text": []}
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+        if self.anchor is not None:
+            self.anchor["text"].append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "a" and self.anchor is not None:
+            url = self.anchor["url"]
+            label = " ".join("".join(self.anchor["text"]).split())
+            if url.lower().startswith(("https://", "http://")):
+                self.links.append({"text": label or "Link", "url": url})
+                self.parts.append(f" ({url}) ")
+            self.anchor = None
+        if tag in self.BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def get_text(self) -> str:
+        text = html.unescape("".join(self.parts))
+        text = re.sub(r"[ \t]+", " ", text)
+        text = re.sub(r" *\n *", "\n", text)
+        text = re.sub(r"\n{3,}", "\n\n", text)
+        return text.strip()
 
 
 class GmailConnector:
@@ -201,14 +244,37 @@ class GmailConnector:
 
         extract_parts(message.get("payload", {}))
 
+        html_text_parts: list[str] = []
+        extracted_links: list[dict[str, str]] = []
+
+        for html_part in html_parts:
+            parser = _EmailHTMLParser()
+            parser.feed(html_part)
+            html_text_parts.append(parser.get_text())
+            extracted_links.extend(parser.links)
+
         if plain_text_parts:
-            body = "\n".join(plain_text_parts)
+            body = "\n".join(plain_text_parts).strip()
+            # Some alert emails contain readable text/plain plus important hrefs
+            # that only exist in the HTML alternative. Preserve those URLs.
+            missing_links = [
+                item for item in extracted_links
+                if item["url"] not in body
+            ]
+            if missing_links:
+                body += "\n\nLinks extraídos do HTML:\n" + "\n".join(
+                    f"{item['text']}: {item['url']}" for item in missing_links
+                )
         else:
-            body = "\n".join(html_parts)
-            body = re.sub(r"(?i)<br\s*/?>", "\n", body)
-            body = re.sub(r"(?i)</p\s*>", "\n", body)
-            body = re.sub(r"<[^>]+>", " ", body)
-            body = html.unescape(body)
+            body = "\n\n".join(part for part in html_text_parts if part)
+
+        # Also expose URLs already present in plain-text alerts.
+        known_urls = {item["url"] for item in extracted_links}
+        for url in re.findall(r"https?://[^\s<>\"']+", body, flags=re.I):
+            cleaned = url.rstrip(".,);]>")
+            if cleaned and cleaned not in known_urls:
+                extracted_links.append({"text": "Link encontrado no e-mail", "url": cleaned})
+                known_urls.add(cleaned)
 
         return {
             "id": message["id"],
@@ -217,4 +283,5 @@ class GmailConnector:
             "subject": headers.get("subject", ""),
             "date": headers.get("date", ""),
             "body": body.strip(),
+            "links": extracted_links,
         }

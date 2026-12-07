@@ -75,7 +75,65 @@ def local_filter_result(reason):
     }
 
 
-def process_cycle(gmail, analyzer, repository, query, max_results):
+def process_pending_applications(repository, limit: int = 1) -> None:
+    """Apply queued vacancies one at a time; never replay interrupted submissions."""
+    from app.browser.browser_use_agent import BrowserUseAgent
+
+    recovered = repository.recover_interrupted_applications()
+    if recovered:
+        logging.warning(
+            "Candidaturas interrompidas movidas para needs_review: %s", recovered
+        )
+
+    agent = None
+    processed = 0
+
+    while processed < limit:
+        item = repository.next_pending_application()
+        if item is None:
+            break
+
+        message_id = item["message_id"]
+        company = item.get("company") or "Empresa não identificada"
+        position = item.get("position") or "Cargo não identificado"
+
+        logging.info("Iniciando candidatura: %s | %s", company, position)
+        repository.mark_application_processing(message_id)
+
+        try:
+            if agent is None:
+                agent = BrowserUseAgent()
+            outcome = agent.apply_to_vacancy(
+                item["application_url"],
+                item["result"],
+            )
+            status = outcome.get("status", "uncertain")
+            report = outcome.get("report", "")
+            repository.finish_application(message_id, status, report=report)
+
+            logging.info("Resultado da candidatura: %s | %s", status, position)
+            if report:
+                logging.info("Relatório do agente: %s", report[:5000])
+
+        except KeyboardInterrupt:
+            # Leave the row as processing; next run moves it to needs_review
+            # instead of risking a duplicate submission.
+            raise
+        except Exception as error:
+            repository.finish_application(
+                message_id,
+                "failed",
+                report="A execução do navegador falhou antes de confirmar o resultado.",
+                error=f"{type(error).__name__}: {error}",
+            )
+            logging.exception("Falha na candidatura: %s", position)
+
+        processed += 1
+
+    logging.info("Estado da fila de candidaturas: %s", repository.application_stats())
+
+
+def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled=False, application_limit=1):
     recovered = repository.recover_interrupted()
 
     if recovered:
@@ -190,7 +248,15 @@ def process_cycle(gmail, analyzer, repository, query, max_results):
             logging.warning("Nova tentativa em %s segundos.", delay)
             time.sleep(delay)
 
-    logging.info("Estado da fila: %s", repository.queue_stats())
+    logging.info("Estado da fila de e-mails: %s", repository.queue_stats())
+
+    if apply_enabled:
+        process_pending_applications(repository, limit=application_limit)
+    else:
+        logging.info(
+            "Candidaturas aguardando execução: %s. Use --apply para iniciar.",
+            repository.application_stats(),
+        )
 
 
 def main():
@@ -202,6 +268,17 @@ def main():
     parser.add_argument("--max-results", type=int, default=100)
     parser.add_argument("--watch", action="store_true")
     parser.add_argument("--interval", type=int, default=300)
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="Executa candidaturas das oportunidades novas, uma por vez.",
+    )
+    parser.add_argument(
+        "--application-limit",
+        type=int,
+        default=1,
+        help="Máximo de candidaturas por ciclo (padrão: 1).",
+    )
 
     args = parser.parse_args()
 
@@ -210,6 +287,9 @@ def main():
 
     if args.interval < 30:
         parser.error("--interval deve ser de pelo menos 30 segundos.")
+
+    if args.application_limit < 1:
+        parser.error("--application-limit deve ser maior que zero.")
 
     if os.getenv("JOBHUNTER_ALLOW_GEMINI", "").lower() != "true":
         parser.error("Configure JOBHUNTER_ALLOW_GEMINI=true no arquivo .env.")
@@ -230,6 +310,8 @@ def main():
                 repository,
                 args.query,
                 args.max_results,
+                apply_enabled=args.apply,
+                application_limit=args.application_limit,
             )
         except KeyboardInterrupt:
             logging.info("JobHunter encerrado.")

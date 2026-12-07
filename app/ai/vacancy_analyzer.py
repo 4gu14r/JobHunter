@@ -29,6 +29,11 @@ IMPORTANTE:
 - Não invente informações ausentes.
 - Diferencie vagas reais de propagandas, newsletters e mensagens de cadastro.
 - Uma recomendação genérica de empregos não é necessariamente uma vaga.
+- O corpo do e-mail pode conter links extraídos de atributos HTML href.
+- Em application_url, escolha o link específico da vaga ou da candidatura.
+- Prefira o link de candidatura da vaga, não links de descadastro, logo, redes sociais ou página inicial.
+- Use somente uma URL HTTPS que apareça literalmente no e-mail; nunca invente ou reconstrua links.
+- O destino pode ser LinkedIn, site da empresa ou qualquer portal de recrutamento.
 - Retorne somente JSON válido, sem Markdown.
 
 Estrutura obrigatória:

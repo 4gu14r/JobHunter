@@ -54,9 +54,27 @@ class JobHunterRepository:
                 )
             """)
 
-    def enqueue(self, messages: list[dict[str, Any]]) -> int:
-        added = 0
+            # Separate application lifecycle from email-analysis lifecycle.
+            # A processed email must not be mistaken for a submitted application.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS application_queue (
+                    message_id TEXT PRIMARY KEY,
+                    application_url TEXT NOT NULL,
+                    company TEXT,
+                    position TEXT,
+                    result_json TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    report TEXT,
+                    last_error TEXT,
+                    enqueued_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
 
+    def enqueue(self, messages: list[dict[str, Any]]) -> int:
+        """Queue Gmail message metadata, accepting both legacy and snake_case keys."""
+        added = 0
         with self._connect() as connection:
             for message in messages:
                 cursor = connection.execute("""
@@ -69,21 +87,31 @@ class JobHunterRepository:
                     )
                 """, (
                     message["id"],
-                    message.get("threadId"),
-                    message.get("from", ""),
+                    message.get("thread_id") or message.get("threadId"),
+                    message.get("sender") or message.get("from", ""),
                     message.get("subject", ""),
                     message.get("date", ""),
                     message["id"],
                 ))
                 added += cursor.rowcount
-
         return added
 
     def recover_interrupted(self) -> int:
         with self._connect() as connection:
             cursor = connection.execute("""
                 UPDATE email_queue
-                SET status = 'pending',
+                SET status = 'pending', updated_at = CURRENT_TIMESTAMP
+                WHERE status = 'processing'
+            """)
+            return cursor.rowcount
+
+    def recover_interrupted_applications(self) -> int:
+        """Never blindly replay an application interrupted during submission."""
+        with self._connect() as connection:
+            cursor = connection.execute("""
+                UPDATE application_queue
+                SET status = 'needs_review',
+                    last_error = 'Execução interrompida; verificar o portal antes de tentar novamente.',
                     updated_at = CURRENT_TIMESTAMP
                 WHERE status = 'processing'
             """)
@@ -92,42 +120,33 @@ class JobHunterRepository:
     def next_pending(self) -> dict[str, Any] | None:
         with self._connect() as connection:
             row = connection.execute("""
-                SELECT *
-                FROM email_queue
+                SELECT * FROM email_queue
                 WHERE status = 'pending'
                 ORDER BY enqueued_at ASC
                 LIMIT 1
             """).fetchone()
-
         return dict(row) if row else None
 
     def mark_processing(self, message_id: str) -> None:
         with self._connect() as connection:
             connection.execute("""
                 UPDATE email_queue
-                SET status = 'processing',
-                    attempts = attempts + 1,
+                SET status = 'processing', attempts = attempts + 1,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE message_id = ?
             """, (message_id,))
 
-    def complete(
-        self,
-        message: dict[str, Any],
-        result: dict[str, Any],
-    ) -> None:
+    def complete(self, message: dict[str, Any], result: dict[str, Any]) -> None:
         with self._connect() as connection:
             connection.execute("""
                 INSERT OR REPLACE INTO processed_emails (
-                    message_id, thread_id, sender, subject,
-                    email_date, is_job_opportunity,
-                    confidence, result_json
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    message_id, thread_id, sender, subject, email_date,
+                    is_job_opportunity, confidence, result_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 message["id"],
-                message.get("thread_id"),
-                message.get("sender", ""),
+                message.get("thread_id") or message.get("threadId"),
+                message.get("sender") or message.get("from", ""),
                 message.get("subject", ""),
                 message.get("date", ""),
                 int(result.get("is_job_opportunity") is True),
@@ -137,46 +156,97 @@ class JobHunterRepository:
 
             connection.execute("""
                 UPDATE email_queue
-                SET status = 'completed',
-                    last_error = NULL,
+                SET status = 'completed', last_error = NULL,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE message_id = ?
             """, (message["id"],))
 
-    def mark_failed(
-        self,
-        message_id: str,
-        error: str,
-        retry: bool = True,
-    ) -> None:
+            application_url = result.get("application_url")
+            if result.get("is_job_opportunity") is True and isinstance(application_url, str) and application_url.strip():
+                connection.execute("""
+                    INSERT OR IGNORE INTO application_queue (
+                        message_id, application_url, company, position, result_json
+                    ) VALUES (?, ?, ?, ?, ?)
+                """, (
+                    message["id"],
+                    application_url.strip(),
+                    result.get("company"),
+                    result.get("position"),
+                    json.dumps(result, ensure_ascii=False),
+                ))
+
+    def mark_failed(self, message_id: str, error: str, retry: bool = True) -> None:
         with self._connect() as connection:
             connection.execute("""
                 UPDATE email_queue
-                SET status = ?,
-                    last_error = ?,
+                SET status = ?, last_error = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE message_id = ?
+            """, ("pending" if retry else "failed", error[:2000], message_id))
+
+    def next_pending_application(self) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute("""
+                SELECT * FROM application_queue
+                WHERE status = 'pending'
+                ORDER BY enqueued_at ASC
+                LIMIT 1
+            """).fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        item["result"] = json.loads(item.pop("result_json"))
+        return item
+
+    def mark_application_processing(self, message_id: str) -> None:
+        with self._connect() as connection:
+            connection.execute("""
+                UPDATE application_queue
+                SET status = 'processing', attempts = attempts + 1,
+                    last_error = NULL, updated_at = CURRENT_TIMESTAMP
+                WHERE message_id = ? AND status = 'pending'
+            """, (message_id,))
+
+    def finish_application(
+        self,
+        message_id: str,
+        status: str,
+        report: str = "",
+        error: str | None = None,
+    ) -> None:
+        allowed = {
+            "submitted_confirmed", "needs_intervention", "draft_saved",
+            "in_progress", "uncertain", "failed", "needs_review",
+        }
+        if status not in allowed:
+            status = "uncertain"
+        with self._connect() as connection:
+            connection.execute("""
+                UPDATE application_queue
+                SET status = ?, report = ?, last_error = ?,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE message_id = ?
-            """, (
-                "pending" if retry else "failed",
-                error[:2000],
-                message_id,
-            ))
+            """, (status, report[:12000], error[:2000] if error else None, message_id))
+
+    def application_stats(self) -> dict[str, int]:
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT status, COUNT(*) AS total
+                FROM application_queue GROUP BY status
+            """).fetchall()
+        return {row["status"]: row["total"] for row in rows}
 
     def queue_stats(self) -> dict[str, int]:
         with self._connect() as connection:
             rows = connection.execute("""
                 SELECT status, COUNT(*) AS total
-                FROM email_queue
-                GROUP BY status
+                FROM email_queue GROUP BY status
             """).fetchall()
-
         return {row["status"]: row["total"] for row in rows}
 
     def list_opportunities(self) -> list[dict[str, Any]]:
         with self._connect() as connection:
             rows = connection.execute("""
-                SELECT *
-                FROM processed_emails
+                SELECT * FROM processed_emails
                 WHERE is_job_opportunity = 1
                 ORDER BY analyzed_at DESC
             """).fetchall()
@@ -186,5 +256,4 @@ class JobHunterRepository:
             item = dict(row)
             item["result"] = json.loads(item.pop("result_json"))
             results.append(item)
-
         return results
