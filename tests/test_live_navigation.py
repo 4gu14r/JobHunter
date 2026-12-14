@@ -15,7 +15,7 @@ OTHER_SENIOR = (
 
 
 class ObservePageTests(unittest.TestCase):
-    def test_g4f_page_is_not_an_application(self):
+    def test_senior_history_page_is_observed_without_employer_specific_rule(self):
         observed = observe_page(
             start_url=G4F,
             final_url=G4F,
@@ -25,7 +25,7 @@ class ObservePageTests(unittest.TestCase):
                 "<p>Candidatou-se em 06/12/2026</p><p>Em andamento</p>"
             ),
         )
-        self.assertEqual(observed["action"], "skip_duplicate")
+        self.assertEqual(observed["action"], "senior_read")
         self.assertEqual(observed["portal_status"], REGISTERED_IN_PROGRESS)
         self.assertFalse(observed["submitted"])
         self.assertFalse(observed["clicked"])
@@ -44,10 +44,10 @@ class ObservePageTests(unittest.TestCase):
         self.assertTrue(observed["redirected"])
         self.assertEqual(observed["action"], "linkedin_external")
         self.assertEqual(observed["destination_url"], OTHER_SENIOR)
-        self.assertEqual(observed["adapter"], "senior")
+        self.assertEqual(observed["adapter"], "dynamic")
         self.assertFalse(observed["submitted"])
 
-    def test_external_g4f_href_is_visible_but_not_a_submit(self):
+    def test_external_senior_href_is_dynamic_and_not_a_submit(self):
         html = f'<p>Candidatura externa</p><a href="{G4F}">site da empresa</a>'
         observed = observe_page(
             start_url=LINKEDIN,
@@ -157,7 +157,7 @@ class PlaywrightNavigationTests(unittest.TestCase):
         self.assertTrue(all(method == "GET" for method, _url in calls))
         self.assertNotIn(G4F, [url for _method, url in calls])
 
-    def test_external_g4f_link_is_not_opened(self):
+    def test_external_senior_link_is_followed_with_get_only(self):
         from playwright.sync_api import sync_playwright
 
         from app.browser.live_navigation import inspect_in_page
@@ -168,7 +168,14 @@ class PlaywrightNavigationTests(unittest.TestCase):
             f'<a href="{G4F}">site da empresa</a>'
             "</body></html>"
         )
-        routes = {LINKEDIN: (200, "", linkedin_html)}
+        senior_html = (
+            "<html><head><title>Vaga externa</title></head>"
+            "<body><h1>Assistente Administrativo</h1><p>Empresa Exemplo</p></body></html>"
+        )
+        routes = {
+            LINKEDIN: (200, "", linkedin_html),
+            G4F: (200, "", senior_html),
+        }
         with sync_playwright() as playwright:
             browser, page, calls = self._page(playwright, routes)
             try:
@@ -176,10 +183,12 @@ class PlaywrightNavigationTests(unittest.TestCase):
             finally:
                 browser.close()
 
-        self.assertEqual(result["action"], "skip_duplicate")
-        self.assertFalse(result["followed_external"])
+        self.assertEqual(result["action"], "linkedin_external")
+        self.assertTrue(result["followed_external"])
+        self.assertEqual(result["landed_portal"], "senior")
         self.assertFalse(result["submitted"])
-        self.assertEqual([url for _method, url in calls], [LINKEDIN])
+        self.assertFalse(result["clicked"])
+        self.assertEqual([url for _method, url in calls], [LINKEDIN, G4F])
 
     def test_easy_apply_stays_on_the_job_page(self):
         from playwright.sync_api import sync_playwright
