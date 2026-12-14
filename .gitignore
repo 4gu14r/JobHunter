@@ -57,3 +57,6 @@ backups/
 *.pdf
 *.doc
 *.docx
+
+# Keep the safe template tracked; ignore every real environment file.
+!.env.example
