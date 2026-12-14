@@ -66,6 +66,19 @@ python scripts/process_inbox.py --watch --apply --max-results 100 --application-
 Interromper o processo durante uma candidatura não provoca reenvio automático:
 a execução interrompida passa para `needs_review` para verificação no portal.
 
+Antes da primeira execução, crie seu arquivo local de ambiente:
+
+```bash
+cp .env.example .env
+chmod 600 .env
+```
+
+Preencha as chaves Gemini apenas no arquivo `.env`, configure os arquivos OAuth
+Gmail em `secrets/` e mantenha `JOBHUNTER_ALLOW_GEMINI=false` até terminar as
+verificações. Depois de conferir o perfil e as credenciais localmente, altere
+`JOBHUNTER_ALLOW_GEMINI=true` para permitir a análise com Gemini. Nenhum desses
+arquivos deve ser enviado ao GitHub.
+
 ## Preparar o ambiente local sem expor credenciais
 
 Após instalar as dependências e o Chromium:
