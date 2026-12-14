@@ -60,6 +60,8 @@ class BrowserUseAgentTests(unittest.TestCase):
             browser_kwargs = browser_factory.call_args.kwargs
             self.assertTrue(browser_kwargs["headless"])
             self.assertEqual(browser_kwargs["user_data_dir"], str(profile_dir))
+            self.assertIn("localhost", browser_kwargs["prohibited_domains"])
+            self.assertTrue(browser_kwargs["block_ip_addresses"])
 
             agent_kwargs = agent_factory.call_args.kwargs
             self.assertTrue(agent_kwargs["use_vision"])
