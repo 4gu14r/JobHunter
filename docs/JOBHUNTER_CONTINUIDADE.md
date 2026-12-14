@@ -176,3 +176,51 @@ mas nunca uma etapa obrigatória para todas as vagas.
 
 Manter o desenvolvimento simples, focado na conclusão de uma candidatura
 real por vez, sem criar etapas artificiais ou arquitetura desnecessária.
+
+
+---
+
+## ATUALIZAÇÃO OFICIAL — 14/12/2026
+
+Esta seção prevalece sobre referências históricas anteriores que descrevem G4F como
+empresa padrão, LinkedIn como etapa obrigatória ou confirmação manual por vaga.
+
+### Fluxo e arquitetura confirmados
+
+- O alerta do Gmail é o ponto de entrada; o link original deve ser aberto.
+- O link pode levar ao LinkedIn, diretamente a um ATS, ao site da empresa ou a um
+  redirecionamento. LinkedIn é frequente, mas não obrigatório.
+- A empresa empregadora é extraída dinamicamente da vaga. Senior é apenas uma
+  plataforma ATS.
+- A implementação possui `BrowserUseAgent` em
+  `app/browser/browser_use_agent.py`, usando Browser Use + Gemini e Playwright
+  para navegação visual e ações. Não é necessário programar manualmente cada botão
+  de cada portal.
+- O processamento Gmail → Gemini → SQLite está em `scripts/process_inbox.py`.
+  A fila de candidaturas chama o agente quando executada com `--apply`.
+- A inspeção read-only de `app/browser/live_navigation.py` é uma ferramenta de
+  diagnóstico; não representa o executor de candidaturas.
+- O reconhecimento de domínios não equivale a adaptadores especializados nem a
+  candidaturas reais validadas.
+
+### Mudanças desta etapa
+
+- Removidas regras de produção que bloqueavam uma vaga por seu identificador G4F.
+  Duplicidade deve vir do estado persistido por URL/candidatura, não de nome de empresa.
+- O roteamento é genérico para todos os empregadores e plataformas reconhecidas.
+- `--apply` é a autorização explícita para processar candidaturas da fila; não existe
+  uma segunda confirmação manual obrigatória por ID de e-mail.
+- CAPTCHA, OTP/login, informação obrigatória desconhecida e consentimento legal
+  continuam exigindo intervenção humana.
+- O agente visual é configurado para usar visão durante a candidatura.
+- O estado `submitted_confirmed` significa que o portal recebeu a candidatura;
+  `registered_in_progress` significa que ela aparece registrada e em andamento.
+  Nenhum dos dois significa aprovação no processo seletivo.
+
+### Trabalho ainda não validado
+
+O código foi alterado em uma branch de implementação, mas o ambiente local com
+credenciais Gmail, perfil pessoal e sessões autenticadas não está disponível nesta
+sessão. Portanto, não há prova nesta etapa de candidatura real enviada pelo agente.
+Antes de habilitar `--watch --apply`, executar testes automatizados e uma validação
+controlada com uma vaga não duplicada, confirmando o resultado no portal.
