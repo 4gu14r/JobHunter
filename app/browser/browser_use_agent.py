@@ -268,11 +268,14 @@ Depois informe o portal, empresa, cargo, currículo, campos preenchidos e o text
 Responda em português.
 """.strip()
 
+        headless_setting = os.getenv("JOBHUNTER_HEADLESS", "true").strip().lower()
+        headless = headless_setting not in {"0", "false", "no", "off"}
+
         browser = Browser(
             "chromium",
             user_data_dir=str(PROFILE_DIR),
             block_ip_addresses=True,
-            headless=False,
+            headless=headless,
         )
 
         agent = Agent(
