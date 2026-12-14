@@ -4,7 +4,7 @@ import json
 import sqlite3
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -42,7 +42,22 @@ def canonicalize_application_url(application_url: str) -> str:
     if len(path) > 1:
         path = path.rstrip("/")
 
-    return urlunsplit((scheme, authority, path, parsed.query, ""))
+    # Remove only well-known analytics/tracking parameters. Vacancy IDs and
+    # functional application parameters remain part of the URL identity.
+    tracking_names = {
+        "trk", "trackingid", "refid", "lipi", "licu", "midtoken",
+        "midsig", "originalsubdomain", "campaignid", "sourceid",
+        "eBP".casefold(),
+    }
+    query_items = [
+        (key, value)
+        for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+        if not key.casefold().startswith("utm_")
+        and key.casefold() not in tracking_names
+    ]
+    canonical_query = urlencode(query_items, doseq=True)
+
+    return urlunsplit((scheme, authority, path, canonical_query, ""))
 
 
 class JobHunterRepository:
