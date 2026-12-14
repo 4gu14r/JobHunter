@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-# Ordem operacional: Senior (piloto) e LinkedIn primeiro.
-# Os demais vêm do classificador e de docs/PORTAIS.md, não de uma lista
-# fechada anterior a esses documentos.
+# Domínios conhecidos para identificação e observabilidade.
+# Reconhecer um portal não significa possuir um adaptador dedicado.
 KNOWN_PORTALS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("linkedin", ("linkedin.com",)),
     ("senior", ("portaldetalentos.senior.com.br", "senior.com.br")),
@@ -21,7 +20,9 @@ KNOWN_PORTALS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("lever", ("lever.co",)),
 )
 
-DEDICATED_APPLY = frozenset({"senior"})
+# Nenhum adaptador específico está ligado ao fluxo de candidatura ainda.
+# As oportunidades são conduzidas pelo agente universal Browser Use.
+DEDICATED_APPLY = frozenset()
 
 
 def identify_portal(url: str) -> str:
