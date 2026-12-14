@@ -127,6 +127,7 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
 
         fake_browser_module = types.ModuleType("app.browser.browser_use_agent")
         fake_browser_module.BrowserUseAgent = FakeAgent
+        previous_module = sys.modules.get("app.browser.browser_use_agent")
         sys.modules["app.browser.browser_use_agent"] = fake_browser_module
 
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -162,6 +163,11 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
                 repository.application_stats(),
                 {"registered_in_progress": 1},
             )
+
+        if previous_module is None:
+            sys.modules.pop("app.browser.browser_use_agent", None)
+        else:
+            sys.modules["app.browser.browser_use_agent"] = previous_module
 
 
 if __name__ == "__main__":
