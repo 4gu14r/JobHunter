@@ -229,6 +229,20 @@ class ApplicationQueueTests(unittest.TestCase):
         })
         self.repository.mark_application_processing("email-3")
 
+        # A newly claimed process is not considered interrupted.
+        self.assertEqual(self.repository.recover_interrupted_applications(), 0)
+        self.assertEqual(self.repository.application_stats(), {"processing": 1})
+
+        with self.repository._connect() as connection:
+            connection.execute(
+                """
+                UPDATE application_queue
+                SET updated_at = datetime('now', '-31 minutes')
+                WHERE message_id = ?
+                """,
+                ("email-3",),
+            )
+
         recovered = self.repository.recover_interrupted_applications()
 
         self.assertEqual(recovered, 1)
