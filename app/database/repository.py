@@ -263,14 +263,15 @@ class JobHunterRepository:
         item["result"] = json.loads(item.pop("result_json"))
         return item
 
-    def mark_application_processing(self, message_id: str) -> None:
+    def mark_application_processing(self, message_id: str) -> bool:
         with self._connect() as connection:
-            connection.execute("""
+            cursor = connection.execute("""
                 UPDATE application_queue
                 SET status = 'processing', attempts = attempts + 1,
                     last_error = NULL, updated_at = CURRENT_TIMESTAMP
                 WHERE message_id = ? AND status = 'pending'
             """, (message_id,))
+        return cursor.rowcount == 1
 
     def finish_application(
         self,

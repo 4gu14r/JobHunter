@@ -123,6 +123,21 @@ class ApplicationQueueTests(unittest.TestCase):
             "in_progress",
         )
 
+    def test_only_one_worker_can_claim_pending_application(self):
+        message = {"id": "email-claim", "subject": "Vaga", "sender": "x", "date": "today"}
+        self.repository.enqueue([message])
+        self.repository.mark_processing(message["id"])
+        self.repository.complete(message, {
+            "is_job_opportunity": True,
+            "company": "Empresa",
+            "position": "Cargo",
+            "application_url": "https://jobs.example.com/vacancy/claim",
+        })
+
+        self.assertTrue(self.repository.mark_application_processing(message["id"]))
+        self.assertFalse(self.repository.mark_application_processing(message["id"]))
+        self.assertEqual(self.repository.application_stats(), {"processing": 1})
+
     def test_interrupted_application_requires_review_not_automatic_replay(self):
         message = {"id": "email-3", "subject": "Vaga", "sender": "x", "date": "today"}
         self.repository.enqueue([message])

@@ -131,7 +131,13 @@ def process_pending_applications(repository, limit: int = 1, confirm_message_id:
             )
             break
 
-        repository.mark_application_processing(message_id)
+        if not repository.mark_application_processing(message_id):
+            logging.info(
+                "Candidatura já assumida por outra execução; não será processada novamente: %s",
+                message_id,
+            )
+            processed += 1
+            continue
 
         try:
             if agent is None:
