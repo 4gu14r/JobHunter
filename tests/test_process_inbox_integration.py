@@ -107,6 +107,62 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
             self.assertEqual(application["company"], "Empresa Exemplo")
             self.assertEqual(application["position"], "Analista de operações")
 
+    def test_apply_flag_runs_agent_without_per_vacancy_confirmation_token(self):
+        import types
+
+        from scripts.process_inbox import process_pending_applications
+
+        calls = []
+
+        class FakeAgent:
+            def __init__(self):
+                pass
+
+            def apply_to_vacancy(self, url, vacancy):
+                calls.append((url, vacancy["position"]))
+                return {
+                    "status": "registered_in_progress",
+                    "report": "STATUS: registered_in_progress\\nCandidatura registrada no portal.",
+                }
+
+        fake_browser_module = types.ModuleType("app.browser.browser_use_agent")
+        fake_browser_module.BrowserUseAgent = FakeAgent
+        sys.modules["app.browser.browser_use_agent"] = fake_browser_module
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repository = JobHunterRepository(
+                Path(temp_dir) / "jobhunter-apply.sqlite3"
+            )
+            message = {
+                "id": "gmail-apply-1",
+                "thread_id": "thread-apply-1",
+                "sender": "jobs@example.com",
+                "subject": "Analista",
+                "date": "Mon, 14 Dec 2026 09:00:00 -0300",
+            }
+            repository.enqueue([message])
+            repository.mark_processing(message["id"])
+            repository.complete(message, {
+                "is_job_opportunity": True,
+                "confidence": 96,
+                "company": "Empresa Exemplo",
+                "position": "Analista de operações",
+                "application_url": "https://jobs.example.com/vacancy/42",
+            })
+
+            # The explicit --apply operation is the one-time opt-in.
+            # No second per-vacancy confirmation token is required.
+            process_pending_applications(repository, limit=1)
+
+            self.assertEqual(
+                calls,
+                [("https://jobs.example.com/vacancy/42", "Analista de operações")],
+            )
+            self.assertEqual(
+                repository.application_stats(),
+                {"registered_in_progress": 1},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
