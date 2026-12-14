@@ -8,6 +8,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from app.browser.browser_use_agent import validate_application_url
+
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE_DIR = ROOT / "data" / "browser-profile"
 DEFAULT_LOGIN_URL = "https://www.linkedin.com/login"
@@ -27,8 +29,10 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    if not args.url.startswith("https://"):
-        parser.error("Por segurança, informe uma URL HTTPS.")
+    try:
+        safe_url = validate_application_url(args.url)
+    except ValueError as error:
+        parser.error(str(error))
 
     PROFILE_DIR.mkdir(parents=True, exist_ok=True)
     try:
@@ -50,7 +54,7 @@ def main() -> int:
         )
         try:
             page = context.pages[0] if context.pages else context.new_page()
-            page.goto(args.url, wait_until="domcontentloaded", timeout=60_000)
+            page.goto(safe_url, wait_until="domcontentloaded", timeout=60_000)
             input("Depois de concluir seus logins manuais, pressione Enter aqui...")
         finally:
             context.close()
