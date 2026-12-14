@@ -56,7 +56,7 @@ class ObservePageTests(unittest.TestCase):
             html=html,
         )
         self.assertEqual(observed["destination_url"], G4F)
-        self.assertEqual(observed["adapter"], "senior")
+        self.assertEqual(observed["adapter"], "dynamic")
         self.assertFalse(observed["submitted"])
 
     def test_easy_apply_does_not_invent_a_portal(self):
