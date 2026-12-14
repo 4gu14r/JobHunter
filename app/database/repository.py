@@ -215,7 +215,8 @@ class JobHunterRepository:
     ) -> None:
         allowed = {
             "submitted_confirmed", "needs_intervention", "draft_saved",
-            "in_progress", "uncertain", "failed", "needs_review",
+            "registered_in_progress", "in_progress", "uncertain", "failed",
+            "needs_review",
         }
         if status not in allowed:
             status = "uncertain"
