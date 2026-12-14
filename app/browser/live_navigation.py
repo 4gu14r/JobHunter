@@ -1,7 +1,6 @@
-"""Abre o link original, segue um href externo e para antes de qualquer envio.
+"""Inspeciona link original e destino externo sem preencher ou enviar candidaturas.
 
-Não clica em botão, não preenche campo e não marca declaração.
-A vaga G4F já registrada não é aberta de novo.
+A inspeção é somente leitura; a execução real é responsabilidade do agente universal.
 """
 
 from __future__ import annotations
@@ -10,13 +9,7 @@ import re
 from urllib.parse import urljoin
 
 from app.applications.platform_registry import identify_portal
-from app.applications.portal_status import (
-    G4F_SKIP_REASON,
-    REGISTERED_IN_PROGRESS,
-    UNCONFIRMED,
-    classify_senior_history,
-    is_g4f_vacancy,
-)
+from app.applications.portal_status import UNCONFIRMED, classify_senior_history
 from app.platforms.dispatch import route_linkedin_page
 
 
@@ -61,18 +54,6 @@ def observe_page(*, start_url: str, final_url: str, title: str, html: str) -> di
         "portal_status": "",
         "detail": "Página lida. Nenhum clique e nenhum envio.",
     }
-    if is_g4f_vacancy(final_url) or is_g4f_vacancy(start_url):
-        found = senior_status_from_html(html)
-        result.update({
-            "portal": "senior",
-            "adapter": "senior",
-            "destination_portal": "senior",
-            "action": "skip_duplicate",
-            "portal_status": found or REGISTERED_IN_PROGRESS,
-            "detail": G4F_SKIP_REASON,
-        })
-        return result
-
     if portal == "linkedin":
         routed = route_linkedin_page(final_url, html)
         result.update({
@@ -103,8 +84,6 @@ def observe_page(*, start_url: str, final_url: str, title: str, html: str) -> di
 
 def _may_follow(destination: str) -> bool:
     if not destination.startswith("https://"):
-        return False
-    if is_g4f_vacancy(destination):
         return False
     if identify_portal(destination) == "linkedin":
         return False
@@ -165,18 +144,6 @@ def inspect_in_page(page, start_url: str) -> dict:
         html=page.content(),
     )
     destination = observed.get("destination_url") or ""
-    if is_g4f_vacancy(destination):
-        observed.update({
-            "action": "skip_duplicate",
-            "adapter": "senior",
-            "destination_portal": "senior",
-            "followed_external": False,
-            "submitted": False,
-            "clicked": False,
-            "detail": G4F_SKIP_REASON,
-        })
-        return observed
-
     if observed["action"] == "skip_duplicate" or not _may_follow(destination):
         observed["submitted"] = False
         observed["clicked"] = False
@@ -205,9 +172,6 @@ def inspect_in_page(page, start_url: str) -> dict:
         "submitted": False,
         "clicked": False,
     })
-    if is_g4f_vacancy(page.url) or landed["action"] == "skip_duplicate":
-        observed["action"] = "skip_duplicate"
-        observed["detail"] = G4F_SKIP_REASON
     return observed
 
 
