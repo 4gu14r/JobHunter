@@ -66,6 +66,34 @@ python scripts/process_inbox.py --watch --apply --max-results 100 --application-
 Interromper o processo durante uma candidatura não provoca reenvio automático:
 a execução interrompida passa para `needs_review` para verificação no portal.
 
+## Preparar o ambiente local sem expor credenciais
+
+Após instalar as dependências e o Chromium:
+
+```bash
+python scripts/doctor.py
+```
+
+O diagnóstico é somente leitura: confirma presença e estrutura dos requisitos,
+mas não mostra chaves, dados do perfil, cookies ou registros do banco. Ele não
+faz login no Gmail nem valida a sessão do portal.
+
+Para criar a sessão persistente do navegador, execute no WSL com ambiente gráfico
+disponível:
+
+```bash
+python scripts/setup_browser_session.py
+```
+
+Faça login manualmente no LinkedIn e nos portais desejados. Conclua OTP/CAPTCHA
+por conta própria. O perfil fica em `data/browser-profile/` e não deve ser
+compartilhado ou commitado. O script fecha o navegador ao pressionar Enter; os
+dados da sessão permanecem no diretório local.
+
+Depois que as verificações locais estiverem prontas, uma execução de uma candidatura
+por vez pode ser feita com `--apply`. Não habilite `--watch --apply` antes de
+validar o comportamento com uma vaga elegível e não duplicada.
+
 ## Testes
 
 ```bash
