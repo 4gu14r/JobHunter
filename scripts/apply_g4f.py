@@ -751,6 +751,17 @@ async def human_consent_handoff(browser: Browser, report: str) -> str:
 
 async def main() -> int:
     prior = latest_run_status(URL)
+    # A vaga 73d73f62 foi registrada em 06/12/2026 ("Em andamento").
+    # Sem o SQLite do WSL este ambiente não tem essa linha, e reabrir o
+    # formulário poderia concluir de novo. O restante do executor permanece
+    # no arquivo; esta entrada não chega nele.
+    print(
+        "Candidatura G4F de 06/12/2026 já registrada no Senior "
+        f"(Em andamento). Status local: {prior or 'ausente'}. "
+        "Nenhuma nova candidatura será aberta."
+    )
+    return 0
+
     if should_skip_new_application(prior):
         print(
             f"Candidatura G4F já registrada (status={prior}). "

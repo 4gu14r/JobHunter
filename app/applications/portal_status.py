@@ -19,6 +19,17 @@ _ALREADY_SENT = {
     SUBMITTED_CONFIRMED,
 }
 
+# Candidatura já enviada em 06/12/2026. O portal mostrou "Em andamento".
+G4F_VACANCY_ID = "73d73f62-91e4-45ad-8d2e-0851826d96ea"
+G4F_SKIP_REASON = (
+    "Candidatura G4F de 06/12/2026 já registrada no Senior como Em andamento. "
+    "Não reenviar."
+)
+
+
+def is_g4f_vacancy(url: str) -> bool:
+    return G4F_VACANCY_ID in (url or "")
+
 
 from app.applications.platform_registry import identify_portal
 

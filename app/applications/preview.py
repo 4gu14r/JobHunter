@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.applications.platform_registry import has_dedicated_apply, identify_portal
+from app.applications.portal_status import is_g4f_vacancy
 from app.applications.routing import decide_application
 from app.database.repository import JobHunterRepository
 
@@ -15,6 +16,12 @@ def describe_next(repository: JobHunterRepository) -> dict | None:
     prior = repository.blocking_status_for_url(url, item["message_id"])
     decision = decide_application(url, prior_status=prior)
     portal = identify_portal(url)
+    if prior:
+        duplicate_state = prior
+    elif is_g4f_vacancy(url):
+        duplicate_state = "registrada em 06/12/2026"
+    else:
+        duplicate_state = "nenhuma"
     return {
         "message_id": item["message_id"],
         "company": item.get("company") or "Empresa não identificada",
@@ -22,7 +29,7 @@ def describe_next(repository: JobHunterRepository) -> dict | None:
         "application_url": url,
         "portal": portal,
         "dedicated_adapter": has_dedicated_apply(portal),
-        "duplicate_state": prior or "nenhuma",
+        "duplicate_state": duplicate_state,
         "action": decision["action"],
         "reason": decision["reason"],
         "will_open_browser": decision["action"] != "skip_duplicate",

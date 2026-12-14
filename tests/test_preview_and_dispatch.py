@@ -34,6 +34,9 @@ class PreviewTests(unittest.TestCase):
             self.assertIn(G4F, text)
             self.assertIn("Portal: senior", text)
             self.assertIn("Enviaria candidatura agora: não", text)
+            self.assertIn("registrada em 06/12/2026", text)
+            self.assertEqual(preview["action"], "skip_duplicate")
+            self.assertFalse(preview["will_open_browser"])
             self.assertFalse(preview["will_submit"])
             self.assertEqual(repo.application_stats(), {"pending": 1})
 

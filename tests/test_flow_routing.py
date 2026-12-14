@@ -47,6 +47,20 @@ class RoutingTests(unittest.TestCase):
         plan = decide_application(G4F, prior_status="registered_in_progress")
         self.assertEqual(plan["action"], "skip_duplicate")
 
+    def test_g4f_is_skipped_even_without_local_status(self):
+        plan = decide_application(G4F)
+        self.assertEqual(plan["action"], "skip_duplicate")
+        self.assertEqual(plan["status"], "registered_in_progress")
+        self.assertIn("06/12/2026", plan["reason"])
+
+    def test_another_senior_vacancy_is_not_the_g4f_block(self):
+        other = (
+            "https://acme.portaldetalentos.senior.com.br/"
+            "vacancy/11111111-2222-3333-4444-555555555555"
+        )
+        plan = decide_application(other)
+        self.assertEqual(plan["action"], "senior_form")
+
     def test_unknown_portal_stays_dynamic(self):
         plan = decide_application("https://carreiras.empresa.com.br/vaga/1")
         self.assertEqual(plan["action"], "dynamic_navigation")

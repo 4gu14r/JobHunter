@@ -5,7 +5,12 @@ from __future__ import annotations
 import re
 
 from app.applications.platform_registry import identify_portal
-from app.applications.portal_status import should_skip_new_application
+from app.applications.portal_status import (
+    G4F_SKIP_REASON,
+    REGISTERED_IN_PROGRESS,
+    is_g4f_vacancy,
+    should_skip_new_application,
+)
 
 _EASY = re.compile(r"easy apply|candidatura simplificada", re.IGNORECASE)
 _EXTERNAL = re.compile(
@@ -41,6 +46,14 @@ def decide_application(
     `registered_in_progress` e `submitted_confirmed` impedem novo envio.
     LinkedIn externo não é tratado como Senior até o href de destino existir.
     """
+    if is_g4f_vacancy(url):
+        return {
+            "action": "skip_duplicate",
+            "portal": "senior",
+            "status": REGISTERED_IN_PROGRESS,
+            "reason": G4F_SKIP_REASON,
+        }
+
     portal = identify_portal(url)
     if should_skip_new_application(prior_status) or prior_status in _BLOCKING:
         return {
