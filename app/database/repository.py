@@ -154,16 +154,28 @@ class JobHunterRepository:
             """)
             return cursor.rowcount
 
-    def recover_interrupted_applications(self) -> int:
-        """Never blindly replay an application interrupted during submission."""
+    def recover_interrupted_applications(self, stale_after_minutes: int = 30) -> int:
+        """Move only stale processing rows to review; never replay an uncertain send.
+
+        The agent may legitimately spend several minutes in a multi-step portal.
+        A timestamp threshold prevents another watch cycle/worker from treating
+        a still-running browser session as abandoned.
+        """
+        if stale_after_minutes < 1:
+            raise ValueError("stale_after_minutes deve ser maior que zero.")
+
         with self._connect() as connection:
-            cursor = connection.execute("""
+            cursor = connection.execute(
+                """
                 UPDATE application_queue
                 SET status = 'needs_review',
                     last_error = 'Execução interrompida; verificar o portal antes de tentar novamente.',
                     updated_at = CURRENT_TIMESTAMP
                 WHERE status = 'processing'
-            """)
+                  AND updated_at <= datetime('now', ?)
+                """,
+                (f"-{stale_after_minutes} minutes",),
+            )
             return cursor.rowcount
 
     def next_pending(self) -> dict[str, Any] | None:
