@@ -152,6 +152,71 @@ class ApplicationQueueTests(unittest.TestCase):
         self.assertFalse(self.repository.mark_application_processing(message["id"]))
         self.assertEqual(self.repository.application_stats(), {"processing": 1})
 
+    def test_atomic_claim_prevents_two_emails_for_same_url_running_together(self):
+        url = "https://jobs.example.com/vacancy/shared"
+        for message_id in ("email-shared-1", "email-shared-2", "email-other"):
+            message = {
+                "id": message_id,
+                "subject": "Vaga",
+                "sender": "alerts@example.com",
+                "date": "today",
+            }
+            self.repository.enqueue([message])
+            self.repository.mark_processing(message_id)
+            self.repository.complete(message, {
+                "is_job_opportunity": True,
+                "company": "Empresa",
+                "position": message_id,
+                "application_url": (
+                    url if message_id != "email-other"
+                    else "https://jobs.example.com/vacancy/other"
+                ),
+            })
+
+        first = self.repository.claim_next_pending_application()
+        self.assertEqual(first["message_id"], "email-shared-1")
+
+        # The duplicate is moved to needs_review; the unrelated vacancy is
+        # still claimed instead of being blocked by the duplicate.
+        second = self.repository.claim_next_pending_application()
+        self.assertEqual(second["message_id"], "email-other")
+
+        self.assertEqual(
+            self.repository.application_stats(),
+            {"needs_review": 1, "processing": 2},
+        )
+
+    def test_atomic_claim_propagates_registered_duplicate_state(self):
+        for message_id in ("email-registered-1", "email-registered-2"):
+            message = {
+                "id": message_id,
+                "subject": "Vaga",
+                "sender": "alerts@example.com",
+                "date": "today",
+            }
+            self.repository.enqueue([message])
+            self.repository.mark_processing(message_id)
+            self.repository.complete(message, {
+                "is_job_opportunity": True,
+                "company": "Empresa",
+                "position": "Analista",
+                "application_url": "https://jobs.example.com/vacancy/registered",
+            })
+
+        first = self.repository.claim_next_pending_application()
+        self.assertEqual(first["message_id"], "email-registered-1")
+        self.repository.finish_application(
+            first["message_id"],
+            "registered_in_progress",
+            report="Candidatura registrada no portal.",
+        )
+
+        self.assertIsNone(self.repository.claim_next_pending_application())
+        self.assertEqual(
+            self.repository.application_stats(),
+            {"registered_in_progress": 2},
+        )
+
     def test_interrupted_application_requires_review_not_automatic_replay(self):
         message = {"id": "email-3", "subject": "Vaga", "sender": "x", "date": "today"}
         self.repository.enqueue([message])
