@@ -77,7 +77,7 @@ def local_filter_result(reason):
     }
 
 
-def process_pending_applications(repository, limit: int = 1) -> None:
+def process_pending_applications(repository, limit: int = 1, confirm_message_id: str | None = None) -> None:
     """Apply queued vacancies one at a time; never replay interrupted submissions."""
     from app.browser.browser_use_agent import BrowserUseAgent
 
@@ -119,6 +119,18 @@ def process_pending_applications(repository, limit: int = 1) -> None:
             processed += 1
             continue
 
+        if confirm_message_id != message_id:
+            logging.error(
+                "Envio bloqueado. A próxima vaga é %s | %s | %s. "
+                "Rode scripts/preview_next.py e só então repita com "
+                "--confirm-message-id %s",
+                company,
+                position,
+                item["application_url"],
+                message_id,
+            )
+            break
+
         repository.mark_application_processing(message_id)
 
         try:
@@ -154,7 +166,7 @@ def process_pending_applications(repository, limit: int = 1) -> None:
     logging.info("Estado da fila de candidaturas: %s", repository.application_stats())
 
 
-def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled=False, application_limit=1):
+def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled=False, application_limit=1, confirm_message_id=None):
     recovered = repository.recover_interrupted()
 
     if recovered:
@@ -277,7 +289,11 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
     logging.info("Estado da fila de e-mails: %s", repository.queue_stats())
 
     if apply_enabled:
-        process_pending_applications(repository, limit=application_limit)
+        process_pending_applications(
+            repository,
+            limit=application_limit,
+            confirm_message_id=confirm_message_id,
+        )
     else:
         logging.info(
             "Candidaturas aguardando execução: %s. Use --apply para iniciar.",
@@ -304,6 +320,11 @@ def main():
         type=int,
         default=1,
         help="Máximo de candidaturas por ciclo (padrão: 1).",
+    )
+    parser.add_argument(
+        "--confirm-message-id",
+        default="",
+        help="Id do e-mail mostrado por scripts/preview_next.py. Sem isto, --apply não abre o navegador.",
     )
 
     args = parser.parse_args()
@@ -338,6 +359,7 @@ def main():
                 args.max_results,
                 apply_enabled=args.apply,
                 application_limit=args.application_limit,
+                confirm_message_id=args.confirm_message_id or None,
             )
         except KeyboardInterrupt:
             logging.info("JobHunter encerrado.")
