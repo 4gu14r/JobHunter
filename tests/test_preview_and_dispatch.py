@@ -14,7 +14,7 @@ PAGE = "https://www.linkedin.com/jobs/view/99887766/"
 
 
 class PreviewTests(unittest.TestCase):
-    def test_preview_names_vacancy_and_does_not_submit(self):
+    def test_preview_is_generic_and_does_not_submit(self):
         with tempfile.TemporaryDirectory() as folder:
             repo = JobHunterRepository(Path(folder) / "t.sqlite3")
             message = {"id": "email-g4f", "subject": "vaga", "sender": "a", "date": "d"}
@@ -34,21 +34,21 @@ class PreviewTests(unittest.TestCase):
             self.assertIn(G4F, text)
             self.assertIn("Portal: senior", text)
             self.assertIn("Enviaria candidatura agora: não", text)
-            self.assertIn("registrada em 06/12/2026", text)
-            self.assertEqual(preview["action"], "skip_duplicate")
-            self.assertFalse(preview["will_open_browser"])
+            self.assertIn("Duplicidade: nenhuma", text)
+            self.assertEqual(preview["action"], "dynamic_navigation")
+            self.assertTrue(preview["will_open_browser"])
             self.assertFalse(preview["will_submit"])
             self.assertEqual(repo.application_stats(), {"pending": 1})
 
 
 class DispatchTests(unittest.TestCase):
-    def test_external_senior_uses_senior_adapter(self):
+    def test_external_senior_uses_universal_browser_agent(self):
         html = f'''
         <p>Candidatura externa</p>
         <a href="{G4F}">Candidatar-se no site da empresa</a>
         '''
         routed = route_linkedin_page(PAGE, html)
-        self.assertEqual(routed["adapter"], "senior")
+        self.assertEqual(routed["adapter"], "dynamic")
         self.assertEqual(routed["destination_portal"], "senior")
         self.assertEqual(routed["destination_url"], G4F)
         self.assertEqual(routed["ready_to_submit"], "false")
