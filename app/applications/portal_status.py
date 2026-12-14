@@ -15,9 +15,16 @@ SUBMITTED_CONFIRMED = "submitted_confirmed"
 DRAFT = "draft_in_progress"
 UNCONFIRMED = "finished_without_submission_confirmation"
 
-_ALREADY_SENT = {
+# States that must not start a second submission until verified/resolved.
+APPLICATION_BLOCKING_STATUSES = {
     REGISTERED_IN_PROGRESS,
     SUBMITTED_CONFIRMED,
+    "processing",
+    "in_progress",
+    "needs_review",
+    "needs_intervention",
+    "uncertain",
+    "draft_saved",
 }
 
 
@@ -25,7 +32,7 @@ from app.applications.platform_registry import identify_portal  # noqa: E402
 
 
 def should_skip_new_application(status: str | None) -> bool:
-    return (status or "") in _ALREADY_SENT
+    return (status or "") in APPLICATION_BLOCKING_STATUSES
 
 
 def _fold(value: str) -> str:
