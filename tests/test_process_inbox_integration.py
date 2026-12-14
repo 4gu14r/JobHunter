@@ -169,6 +169,64 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
         else:
             sys.modules["app.browser.browser_use_agent"] = previous_module
 
+    def test_browser_exception_after_start_is_uncertain_not_retryable(self):
+        import types
+
+        from scripts.process_inbox import process_pending_applications
+
+        class BrokenAgent:
+            def __init__(self):
+                pass
+
+            def apply_to_vacancy(self, url, vacancy):
+                raise TimeoutError("browser connection lost after an action")
+
+        fake_browser_module = types.ModuleType("app.browser.browser_use_agent")
+        fake_browser_module.BrowserUseAgent = BrokenAgent
+        previous_module = sys.modules.get("app.browser.browser_use_agent")
+        sys.modules["app.browser.browser_use_agent"] = fake_browser_module
+
+        try:
+            with tempfile.TemporaryDirectory() as temp_dir:
+                repository = JobHunterRepository(
+                    Path(temp_dir) / "jobhunter-uncertain.sqlite3"
+                )
+                message = {
+                    "id": "gmail-uncertain-1",
+                    "thread_id": "thread-uncertain-1",
+                    "sender": "jobs@example.com",
+                    "subject": "Analista",
+                    "date": "Mon, 14 Dec 2026 09:00:00 -0300",
+                }
+                repository.enqueue([message])
+                repository.mark_processing(message["id"])
+                repository.complete(message, {
+                    "is_job_opportunity": True,
+                    "confidence": 96,
+                    "company": "Empresa Exemplo",
+                    "position": "Analista de operações",
+                    "application_url": "https://jobs.example.com/vacancy/uncertain",
+                })
+
+                process_pending_applications(repository, limit=1)
+
+                self.assertEqual(
+                    repository.application_stats(),
+                    {"uncertain": 1},
+                )
+                self.assertEqual(
+                    repository.blocking_status_for_url(
+                        "https://jobs.example.com/vacancy/uncertain",
+                        "another-email",
+                    ),
+                    "uncertain",
+                )
+        finally:
+            if previous_module is None:
+                sys.modules.pop("app.browser.browser_use_agent", None)
+            else:
+                sys.modules["app.browser.browser_use_agent"] = previous_module
+
 
 if __name__ == "__main__":
     unittest.main()
