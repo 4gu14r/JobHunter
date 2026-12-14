@@ -19,8 +19,10 @@ from app.email.gmail import GmailConnector
 from app.ai.vacancy_analyzer import VacancyAnalyzer
 from app.ai.local_filter import classify_email
 from app.database.repository import JobHunterRepository
+from app.email.links import choose_application_url
+from app.applications.routing import decide_application
 
-REQUEST_INTERVAL = 5
+REQUEST_INTERVAL = 8
 MAX_ATTEMPTS = 5
 
 
@@ -98,6 +100,25 @@ def process_pending_applications(repository, limit: int = 1) -> None:
         position = item.get("position") or "Cargo não identificado"
 
         logging.info("Iniciando candidatura: %s | %s", company, position)
+        decision = decide_application(
+            item["application_url"],
+            prior_status=repository.blocking_status_for_url(
+                item["application_url"], message_id
+            ),
+        )
+        if decision["action"] == "skip_duplicate":
+            repository.finish_application(
+                message_id,
+                decision["status"] if decision["status"] in {
+                    "registered_in_progress", "submitted_confirmed",
+                    "needs_review", "draft_saved",
+                } else "registered_in_progress",
+                report=decision["reason"],
+            )
+            logging.info("Candidatura não reenviada: %s", decision["reason"])
+            processed += 1
+            continue
+
         repository.mark_application_processing(message_id)
 
         try:
@@ -209,6 +230,11 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
                 subject=message["subject"],
                 sender=message["sender"],
                 body=message["body"],
+            )
+            result["application_url"] = choose_application_url(
+                result.get("application_url"),
+                message.get("links"),
+                message.get("body") or "",
             )
 
             repository.complete(message, result)

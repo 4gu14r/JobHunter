@@ -183,6 +183,21 @@ class JobHunterRepository:
                 WHERE message_id = ?
             """, ("pending" if retry else "failed", error[:2000], message_id))
 
+    def blocking_status_for_url(self, application_url: str, exclude_message_id: str) -> str | None:
+        with self._connect() as connection:
+            row = connection.execute("""
+                SELECT status FROM application_queue
+                WHERE application_url = ?
+                  AND message_id != ?
+                  AND status IN (
+                    'registered_in_progress', 'submitted_confirmed',
+                    'processing', 'needs_review', 'draft_saved'
+                  )
+                ORDER BY updated_at DESC
+                LIMIT 1
+            """, (application_url, exclude_message_id)).fetchone()
+        return row["status"] if row else None
+
     def next_pending_application(self) -> dict[str, Any] | None:
         with self._connect() as connection:
             row = connection.execute("""

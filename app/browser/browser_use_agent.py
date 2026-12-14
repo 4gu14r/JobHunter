@@ -256,10 +256,11 @@ SEGURANÇA:
 
 RELATÓRIO OBRIGATÓRIO:
 Comece com exatamente uma linha STATUS: seguida de um destes valores:
-submitted_confirmed, needs_intervention, draft_saved, in_progress, uncertain ou failed.
-Depois informe o portal/destino, empresa, cargo, currículo utilizado, campos relevantes preenchidos,
-evidência observada no portal e qualquer pendência. Só use submitted_confirmed se houver evidência
-explícita de candidatura registrada/enviada, e cite o texto visível que comprova isso.
+submitted_confirmed, registered_in_progress, needs_intervention, draft_saved, in_progress, uncertain ou failed.
+Use registered_in_progress quando o portal mostrar a candidatura enviada e ainda em andamento
+(por exemplo Senior, aba Candidatou-se, "Em andamento"). Isso não é fim do processo seletivo.
+Use submitted_confirmed somente se o portal indicar conclusão explícita da seleção.
+Depois informe o portal, empresa, cargo, currículo, campos preenchidos e o texto visível que comprova o estado.
 Responda em português.
 """.strip()
 
@@ -285,7 +286,7 @@ Responda em português.
         report = str(result.final_result() or "").strip()
 
         match = re.search(
-            r"^STATUS\s*:\s*(submitted_confirmed|needs_intervention|draft_saved|in_progress|uncertain|failed)\b",
+            r"^STATUS\s*:\s*(submitted_confirmed|registered_in_progress|needs_intervention|draft_saved|in_progress|uncertain|failed)\b",
             report,
             re.I | re.M,
         )

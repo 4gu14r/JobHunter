@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from urllib.parse import urlsplit
 
 REGISTERED_IN_PROGRESS = "registered_in_progress"
 SUBMITTED_CONFIRMED = "submitted_confirmed"
@@ -21,13 +20,7 @@ _ALREADY_SENT = {
 }
 
 
-def identify_portal(url: str) -> str:
-    host = urlsplit(url or "").netloc.lower()
-    if "linkedin.com" in host:
-        return "linkedin"
-    if "portaldetalentos.senior.com.br" in host or host.endswith(".senior.com.br"):
-        return "senior"
-    return "unknown"
+from app.applications.platform_registry import identify_portal
 
 
 def should_skip_new_application(status: str | None) -> bool:
