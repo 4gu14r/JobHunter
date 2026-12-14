@@ -98,7 +98,7 @@ def _database_check(path: Path) -> tuple[str, str]:
     missing = expected - tables
     if missing:
         return "WARN", "esquema incompleto; execute uma migração/initialização controlada"
-    return "OK", "SQLite legível; tabelas principais presentes (nenhum dado exibido)"
+    return "OK", "SQLite legível em modo somente leitura; tabelas principais presentes (nenhum dado exibido)"
 
 
 def collect_checks(root: Path = ROOT) -> list[Check]:
