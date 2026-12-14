@@ -125,7 +125,24 @@ class PlaywrightNavigationTests(unittest.TestCase):
         with sync_playwright() as playwright:
             browser, page, calls = self._page(playwright, routes)
             try:
-                result = inspect_in_page(page, alert)
+                real_page = page
+
+                class RedirectResponse:
+                    status = 302
+                    headers = {"location": LINKEDIN}
+
+                class RedirectingPage:
+                    def goto(self, url, **kwargs):
+                        if url == alert:
+                            calls.append(("GET", alert))
+                            real_page.goto(LINKEDIN, **kwargs)
+                            return RedirectResponse()
+                        return real_page.goto(url, **kwargs)
+
+                    def __getattr__(self, name):
+                        return getattr(real_page, name)
+
+                result = inspect_in_page(RedirectingPage(), alert)
             finally:
                 browser.close()
 
@@ -190,4 +207,3 @@ class PlaywrightNavigationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

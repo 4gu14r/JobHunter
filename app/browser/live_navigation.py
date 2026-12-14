@@ -7,6 +7,7 @@ A vaga G4F já registrada não é aberta de novo.
 from __future__ import annotations
 
 import re
+from urllib.parse import urljoin
 
 from app.applications.platform_registry import identify_portal
 from app.applications.portal_status import (
@@ -110,6 +111,23 @@ def _may_follow(destination: str) -> bool:
     return True
 
 
+def _goto_get_following_redirects(page, url: str, *, max_redirects: int = 5) -> None:
+    """Navigate with GET and follow Location headers when the browser does not."""
+    current_url = url
+    for _ in range(max_redirects + 1):
+        response = page.goto(current_url, wait_until="domcontentloaded", timeout=30000)
+        if response is None or not 300 <= response.status < 400:
+            return
+
+        location = response.headers.get("location", "").strip()
+        if not location:
+            return
+        next_url = urljoin(current_url, location)
+        if next_url == current_url:
+            return
+        current_url = next_url
+
+
 def _failed(start_url: str, error: Exception) -> dict:
     return {
         "start_url": start_url,
@@ -136,7 +154,7 @@ def inspect_in_page(page, start_url: str) -> dict:
         raise ValueError("Somente links HTTPS são aceitos.")
 
     try:
-        page.goto(start_url, wait_until="domcontentloaded", timeout=30000)
+        _goto_get_following_redirects(page, start_url)
     except Exception as error:
         return _failed(start_url, error)
 
@@ -165,7 +183,7 @@ def inspect_in_page(page, start_url: str) -> dict:
         return observed
 
     try:
-        page.goto(destination, wait_until="domcontentloaded", timeout=30000)
+        _goto_get_following_redirects(page, destination)
     except Exception as error:
         observed["followed_external"] = False
         observed["submitted"] = False
