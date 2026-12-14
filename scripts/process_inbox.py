@@ -20,7 +20,6 @@ from app.ai.vacancy_analyzer import VacancyAnalyzer
 from app.ai.local_filter import classify_email
 from app.database.repository import JobHunterRepository
 from app.email.links import choose_application_url
-from app.applications.routing import decide_application
 
 REQUEST_INTERVAL = 8
 MAX_ATTEMPTS = 5
@@ -91,7 +90,7 @@ def process_pending_applications(repository, limit: int = 1) -> None:
     processed = 0
 
     while processed < limit:
-        item = repository.next_pending_application()
+        item = repository.claim_next_pending_application()
         if item is None:
             break
 
@@ -99,33 +98,11 @@ def process_pending_applications(repository, limit: int = 1) -> None:
         company = item.get("company") or "Empresa não identificada"
         position = item.get("position") or "Cargo não identificado"
 
-        logging.info("Iniciando candidatura: %s | %s", company, position)
-        decision = decide_application(
-            item["application_url"],
-            prior_status=repository.blocking_status_for_url(
-                item["application_url"], message_id
-            ),
+        logging.info(
+            "Candidatura assumida atomicamente: %s | %s",
+            company,
+            position,
         )
-        if decision["action"] == "skip_duplicate":
-            repository.finish_application(
-                message_id,
-                decision["status"] if decision["status"] in {
-                    "registered_in_progress", "submitted_confirmed",
-                    "needs_review", "draft_saved",
-                } else "registered_in_progress",
-                report=decision["reason"],
-            )
-            logging.info("Candidatura não reenviada: %s", decision["reason"])
-            processed += 1
-            continue
-
-        if not repository.mark_application_processing(message_id):
-            logging.info(
-                "Candidatura já assumida por outra execução; não será processada novamente: %s",
-                message_id,
-            )
-            processed += 1
-            continue
 
         try:
             if agent is None:
