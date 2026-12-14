@@ -271,7 +271,8 @@ class JobHunterRepository:
                   AND message_id != ?
                   AND status IN (
                     'registered_in_progress', 'submitted_confirmed',
-                    'processing', 'in_progress', 'needs_review', 'draft_saved'
+                    'processing', 'in_progress', 'needs_review', 'draft_saved',
+                    'needs_intervention', 'uncertain'
                   )
                 ORDER BY updated_at DESC
                 LIMIT 1
@@ -305,6 +306,8 @@ class JobHunterRepository:
             "in_progress",
             "needs_review",
             "draft_saved",
+            "needs_intervention",
+            "uncertain",
         )
         placeholders = ", ".join("?" for _ in blocking)
 
