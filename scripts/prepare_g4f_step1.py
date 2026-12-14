@@ -113,4 +113,7 @@ Ao terminar, informe claramente se o PDF foi anexado e aceito.
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(
+        "Este script era exclusivo do piloto histórico G4F e foi desativado. "
+        "Use scripts/process_inbox.py --apply para o fluxo genérico."
+    )
