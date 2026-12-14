@@ -19,6 +19,8 @@ _BLOCKING = {
     "in_progress",
     "needs_review",
     "draft_saved",
+    "needs_intervention",
+    "uncertain",
 }
 
 
