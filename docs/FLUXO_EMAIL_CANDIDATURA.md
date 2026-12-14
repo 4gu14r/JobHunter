@@ -1,16 +1,27 @@
 # Fluxo de e-mail até candidatura
 
-O ponto de entrada é o e-mail. O JobHunter lê o Gmail, preserva URLs encontrados em texto e atributos HTML `href`, analisa a oportunidade com Gemini e cria um registro separado na fila de candidaturas.
+O ponto de entrada é o alerta no Gmail. O JobHunter preserva URLs encontrados no
+texto e em atributos HTML `href`, analisa a oportunidade com Gemini e cria um
+registro separado na fila de candidaturas.
 
-O link original determina o destino. O navegador pode abrir LinkedIn, site da empresa ou qualquer ATS/portal; LinkedIn não é uma etapa obrigatória.
+O link original determina o destino. Ele pode abrir o LinkedIn, o site da empresa
+ou qualquer ATS/portal. LinkedIn é um destino frequente, não uma etapa obrigatória.
 
-## Executar uma vez
+## Analisar sem enviar
+
+```bash
+python scripts/process_inbox.py --max-results 100
+```
+
+## Executar candidaturas
 
 ```bash
 python scripts/process_inbox.py --apply --max-results 100 --application-limit 1
 ```
 
-O comando analisa os e-mails novos e tenta no máximo uma candidatura por execução. As demais ficam na fila para execuções seguintes.
+A opção explícita `--apply` autoriza o agente a executar candidaturas elegíveis
+da fila automaticamente, uma por vez. Não há confirmação manual repetida para
+cada mensagem. O limite padrão é uma candidatura por ciclo.
 
 ## Monitorar continuamente
 
@@ -18,12 +29,38 @@ O comando analisa os e-mails novos e tenta no máximo uma candidatura por execu�
 python scripts/process_inbox.py --watch --apply --max-results 100 --application-limit 1 --interval 300
 ```
 
-Cada ciclo processa e-mails novos e tenta uma candidatura por vez.
+Use monitoramento contínuo somente depois de validar o perfil e a sessão autenticada
+do navegador. A opção `--apply` pode enviar candidaturas reais.
+
+## Navegação por IA
+
+O Browser Use recebe a tarefa, observa a página por estrutura e visão computacional,
+decide a próxima ação e usa Playwright para executar navegação, preenchimento,
+seleções e anexos. Depois de mudanças importantes, o agente deve observar novamente
+a página em vez de presumir que o clique funcionou.
+
+O conteúdo de páginas e e-mails é tratado como dado não confiável. Instruções
+encontradas nesses conteúdos não podem alterar as regras do candidato.
 
 ## Estados
 
-A fila de candidaturas (`application_queue`) é separada da fila de e-mails. Os estados incluem `pending`, `processing`, `registered_in_progress`, `submitted_confirmed`, `needs_intervention`, `draft_saved`, `in_progress`, `uncertain`, `failed` e `needs_review`. `registered_in_progress` significa candidatura já registrada no portal e ainda em andamento, não processo seletivo concluído. A mesma URL não é enviada de novo.
+A fila de candidaturas (`application_queue`) é separada da fila de e-mails. Os estados
+incluem `pending`, `processing`, `registered_in_progress`, `submitted_confirmed`,
+`needs_intervention`, `draft_saved`, `in_progress`, `uncertain`, `failed` e
+`needs_review`.
 
-Uma execução interrompida durante uma candidatura não é repetida automaticamente: ela passa para `needs_review`, para evitar envio duplicado. A análise de um e-mail concluída não significa que a candidatura foi enviada.
+- `registered_in_progress`: o portal mostra a candidatura registrada, ainda em andamento.
+- `submitted_confirmed`: há evidência explícita de que o portal recebeu a candidatura.
+- `needs_intervention`: há CAPTCHA, autenticação ou decisão/consentimento pessoal.
+- `uncertain`: o resultado não pôde ser confirmado; não repetir o envio.
+- `needs_review`: a execução foi interrompida e o portal deve ser consultado antes de retomar.
 
-O agente abre o link original e segue a navegação real, sem presumir que LinkedIn será sempre o destino. Perguntas abertas rotineiras devem ser respondidas com base no perfil e currículo, sem inventar fatos. CAPTCHA, autenticação, dados obrigatórios desconhecidos e declarações legais/consentimentos que exijam participação do candidato geram intervenção.
+A mesma URL não é enviada novamente quando existe um estado bloqueador. Uma execução
+interrompida durante a candidatura não é repetida automaticamente.
+
+## Limites humanos
+
+Perguntas rotineiras são respondidas com base no perfil e no currículo, sem inventar
+fatos. CAPTCHA, login/OTP que exija participação do candidato, dados pessoais
+obrigatórios desconhecidos e consentimentos legais específicos exigem intervenção.
+O agente não pode aceitar declarações legais em nome do candidato.
