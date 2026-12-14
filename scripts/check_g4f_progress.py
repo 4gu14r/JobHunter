@@ -148,4 +148,7 @@ Responda em português, distinguindo fatos observados de dúvidas.
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(
+        "Este script era exclusivo do piloto histórico G4F e foi desativado. "
+        "Use scripts/process_inbox.py --apply para o fluxo genérico."
+    )
