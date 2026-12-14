@@ -275,6 +275,12 @@ Responda em português.
             "chromium",
             user_data_dir=str(PROFILE_DIR),
             block_ip_addresses=True,
+            prohibited_domains=[
+                "localhost",
+                "*.localhost",
+                "*.local",
+                "*.internal",
+            ],
             headless=headless,
         )
 
