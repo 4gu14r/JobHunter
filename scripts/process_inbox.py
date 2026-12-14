@@ -104,9 +104,11 @@ def process_pending_applications(repository, limit: int = 1) -> None:
             position,
         )
 
+        agent_started = False
         try:
             if agent is None:
                 agent = BrowserUseAgent()
+            agent_started = True
             outcome = agent.apply_to_vacancy(
                 item["application_url"],
                 item["result"],
@@ -124,10 +126,20 @@ def process_pending_applications(repository, limit: int = 1) -> None:
             # instead of risking a duplicate submission.
             raise
         except Exception as error:
+            # Once the agent was invoked, an exception may have happened after
+            # the final submit action. Never make that URL eligible for retry
+            # until the portal history is checked.
+            failure_status = "uncertain" if agent_started else "failed"
+            failure_report = (
+                "A execução do agente foi interrompida após iniciar a candidatura. "
+                "O resultado é incerto: verificar o histórico do portal antes de tentar novamente."
+                if agent_started
+                else "O agente não conseguiu iniciar; nenhuma navegação de candidatura foi iniciada."
+            )
             repository.finish_application(
                 message_id,
-                "failed",
-                report="A execução do navegador falhou antes de confirmar o resultado.",
+                failure_status,
+                report=failure_report,
                 error=f"{type(error).__name__}: {error}",
             )
             logging.exception("Falha na candidatura: %s", position)
