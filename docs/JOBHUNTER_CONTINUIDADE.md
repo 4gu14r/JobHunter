@@ -224,3 +224,17 @@ credenciais Gmail, perfil pessoal e sessões autenticadas não está disponível
 sessão. Portanto, não há prova nesta etapa de candidatura real enviada pelo agente.
 Antes de habilitar `--watch --apply`, executar testes automatizados e uma validação
 controlada com uma vaga não duplicada, confirmando o resultado no portal.
+
+
+### Preparação segura do ambiente local
+
+- `.env.example` contém somente nomes de variáveis e valores vazios/de segurança.
+- Copiar para `.env`, preencher as chaves localmente e manter permissões restritas.
+- `scripts/doctor.py` faz preflight somente leitura: nunca imprime tokens, dados do
+  perfil, cookies ou linhas do SQLite.
+- `scripts/setup_browser_session.py` abre o perfil persistente em Chromium para
+  autenticação manual. O candidato conclui login, OTP e CAPTCHA diretamente.
+- `data/browser-profile/`, `secrets/`, `.env`, `data/profile/`, currículos e
+  banco SQLite permanecem locais e ignorados pelo Git.
+- O modo headless pode ser configurado por `JOBHUNTER_HEADLESS`; para worker,
+  `true` é o padrão. A configuração de sessão manual abre um navegador visível.
