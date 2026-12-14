@@ -47,6 +47,11 @@ class RoutingTests(unittest.TestCase):
         plan = decide_application(G4F, prior_status="registered_in_progress")
         self.assertEqual(plan["action"], "skip_duplicate")
 
+    def test_in_progress_application_is_not_reapplied(self):
+        plan = decide_application(LINKEDIN, prior_status="in_progress")
+        self.assertEqual(plan["action"], "skip_duplicate")
+        self.assertEqual(plan["status"], "in_progress")
+
     def test_g4f_is_skipped_even_without_local_status(self):
         plan = decide_application(G4F)
         self.assertEqual(plan["action"], "skip_duplicate")

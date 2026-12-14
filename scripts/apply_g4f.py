@@ -29,6 +29,7 @@ from app.applications.portal_status import (
     classify_senior_history,
     should_skip_new_application,
 )
+from app.database.repository import canonicalize_application_url
 
 PROFILE_DIR = ROOT / "data" / "browser-profile"
 WORKSPACE = ROOT / "data" / "application_workspace" / "g4f"
@@ -40,6 +41,7 @@ URL = (
     "https://g4f.portaldetalentos.senior.com.br/"
     "vacancy/73d73f62-91e4-45ad-8d2e-0851826d96ea"
 )
+CANONICAL_URL = canonicalize_application_url(URL)
 COMPANY = "G4F"
 POSITION = "Assistente Técnico Administrativo"
 DEFAULT_G4F_CLT_FALLBACK = 3500
@@ -140,7 +142,7 @@ def save_result(status: str, report: str, salary_expectation: float | None = Non
             (
                 COMPANY,
                 POSITION,
-                URL,
+                CANONICAL_URL,
                 status,
                 str(RESUME),
                 salary_expectation,
@@ -156,7 +158,7 @@ def save_result(status: str, report: str, salary_expectation: float | None = Non
             {
                 "company": COMPANY,
                 "position": POSITION,
-                "application_url": URL,
+                "application_url": CANONICAL_URL,
                 "status": status,
                 "report": report,
                 "created_at": datetime.now(timezone.utc).isoformat(),
@@ -171,17 +173,18 @@ def save_result(status: str, report: str, salary_expectation: float | None = Non
 def latest_run_status(application_url: str) -> str | None:
     if not DB.exists():
         return None
+    canonical_url = canonicalize_application_url(application_url)
     with sqlite3.connect(DB, timeout=30) as connection:
-        row = connection.execute(
+        rows = connection.execute(
             """
-            SELECT status FROM application_runs
-            WHERE application_url = ?
+            SELECT application_url, status FROM application_runs
             ORDER BY id DESC
-            LIMIT 1
             """,
-            (application_url,),
-        ).fetchone()
-    return row[0] if row else None
+        ).fetchall()
+    for stored_url, status in rows:
+        if canonicalize_application_url(stored_url) == canonical_url:
+            return status
+    return None
 
 
 def classify_result(report: str) -> str:
@@ -750,18 +753,7 @@ async def human_consent_handoff(browser: Browser, report: str) -> str:
 
 
 async def main() -> int:
-    prior = latest_run_status(URL)
-    # A vaga 73d73f62 foi registrada em 06/12/2026 ("Em andamento").
-    # Sem o SQLite do WSL este ambiente não tem essa linha, e reabrir o
-    # formulário poderia concluir de novo. O restante do executor permanece
-    # no arquivo; esta entrada não chega nele.
-    print(
-        "Candidatura G4F de 06/12/2026 já registrada no Senior "
-        f"(Em andamento). Status local: {prior or 'ausente'}. "
-        "Nenhuma nova candidatura será aberta."
-    )
-    return 0
-
+    prior = latest_run_status(CANONICAL_URL)
     if should_skip_new_application(prior):
         print(
             f"Candidatura G4F já registrada (status={prior}). "

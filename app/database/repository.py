@@ -4,10 +4,45 @@ import json
 import sqlite3
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATABASE_PATH = PROJECT_ROOT / "data" / "jobhunter.sqlite3"
+
+
+def canonicalize_application_url(application_url: str) -> str:
+    """Return a stable identity for an application URL."""
+    value = (application_url or "").strip()
+    parsed = urlsplit(value)
+    if not parsed.scheme or not parsed.netloc:
+        return value
+
+    scheme = parsed.scheme.lower()
+    hostname = (parsed.hostname or "").lower()
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+
+    userinfo = ""
+    if parsed.username is not None:
+        userinfo = parsed.username
+        if parsed.password is not None:
+            userinfo += f":{parsed.password}"
+        userinfo += "@"
+
+    host = f"[{hostname}]" if ":" in hostname and not hostname.startswith("[") else hostname
+    authority = f"{userinfo}{host}"
+    is_default_port = (scheme == "https" and port == 443) or (scheme == "http" and port == 80)
+    if port is not None and not is_default_port:
+        authority += f":{port}"
+
+    path = parsed.path or "/"
+    if len(path) > 1:
+        path = path.rstrip("/")
+
+    return urlunsplit((scheme, authority, path, parsed.query, ""))
 
 
 class JobHunterRepository:
@@ -71,6 +106,20 @@ class JobHunterRepository:
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            self._canonicalize_existing_application_urls(connection)
+
+    @staticmethod
+    def _canonicalize_existing_application_urls(connection: sqlite3.Connection) -> None:
+        rows = connection.execute(
+            "SELECT message_id, application_url FROM application_queue"
+        ).fetchall()
+        for row in rows:
+            canonical = canonicalize_application_url(row["application_url"])
+            if canonical != row["application_url"]:
+                connection.execute(
+                    "UPDATE application_queue SET application_url = ? WHERE message_id = ?",
+                    (canonical, row["message_id"]),
+                )
 
     def enqueue(self, messages: list[dict[str, Any]]) -> int:
         """Queue Gmail message metadata, accepting both legacy and snake_case keys."""
@@ -163,6 +212,7 @@ class JobHunterRepository:
 
             application_url = result.get("application_url")
             if result.get("is_job_opportunity") is True and isinstance(application_url, str) and application_url.strip():
+                application_url = canonicalize_application_url(application_url)
                 connection.execute("""
                     INSERT OR IGNORE INTO application_queue (
                         message_id, application_url, company, position, result_json
@@ -184,6 +234,7 @@ class JobHunterRepository:
             """, ("pending" if retry else "failed", error[:2000], message_id))
 
     def blocking_status_for_url(self, application_url: str, exclude_message_id: str) -> str | None:
+        application_url = canonicalize_application_url(application_url)
         with self._connect() as connection:
             row = connection.execute("""
                 SELECT status FROM application_queue
@@ -191,7 +242,7 @@ class JobHunterRepository:
                   AND message_id != ?
                   AND status IN (
                     'registered_in_progress', 'submitted_confirmed',
-                    'processing', 'needs_review', 'draft_saved'
+                    'processing', 'in_progress', 'needs_review', 'draft_saved'
                   )
                 ORDER BY updated_at DESC
                 LIMIT 1

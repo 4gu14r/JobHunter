@@ -21,6 +21,7 @@ _BLOCKING = {
     "registered_in_progress",
     "submitted_confirmed",
     "processing",
+    "in_progress",
     "needs_review",
     "draft_saved",
 }
