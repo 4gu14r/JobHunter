@@ -1,7 +1,8 @@
-"""Classificação do estado real de uma candidatura a partir do texto do portal.
+"""Classificação do estado de uma candidatura a partir de evidências do portal.
 
-Não clica em nada e não decide envio. Serve para o executor e para testes
-sem abrir o navegador.
+O módulo é independente de qualquer empregador específico.
+Não clica, não envia candidatura e não presume que um status de seleção
+represente o envio da candidatura.
 """
 
 from __future__ import annotations
@@ -19,19 +20,8 @@ _ALREADY_SENT = {
     SUBMITTED_CONFIRMED,
 }
 
-# Candidatura já enviada em 06/12/2026. O portal mostrou "Em andamento".
-G4F_VACANCY_ID = "73d73f62-91e4-45ad-8d2e-0851826d96ea"
-G4F_SKIP_REASON = (
-    "Candidatura G4F de 06/12/2026 já registrada no Senior como Em andamento. "
-    "Não reenviar."
-)
 
-
-def is_g4f_vacancy(url: str) -> bool:
-    return G4F_VACANCY_ID in (url or "")
-
-
-from app.applications.platform_registry import identify_portal
+from app.applications.platform_registry import identify_portal  # noqa: E402
 
 
 def should_skip_new_application(status: str | None) -> bool:
@@ -48,25 +38,37 @@ def classify_senior_history(
     body: str,
     *,
     today: str,
-    title_fragment: str = "ASSISTENTE TECNICO ADMINIST",
+    title_fragment: str | None = None,
+    company_fragment: str | None = None,
 ) -> str:
-    """Lê o texto da aba Candidatou-se (ou da página inteira já nessa aba).
+    """Classifica um cartão de candidatura no histórico de qualquer empregador.
 
-    `registered_in_progress` = cartão da vaga na data, status Em andamento.
-    Isso não é conclusão do processo seletivo.
-    `submitted_confirmed` = o portal marcou a seleção como Concluída.
+    Para páginas com vários cartões, informe título e/ou empresa para evitar
+    atribuir o estado de outra vaga. Sem identificadores, só aceita um único
+    cartão candidato inequívoco na data informada.
     """
     lines = (body or "").splitlines()
+    candidates: list[str] = []
+    title = _fold(title_fragment or "")
+    company = _fold(company_fragment or "")
+
     for index, line in enumerate(lines):
-        if _fold(title_fragment) not in _fold(line):
+        if today not in line:
             continue
-        block = "\n".join(lines[index : index + 8])
-        if today not in block:
+        block = "\n".join(lines[max(0, index - 3) : index + 6])
+        folded = _fold(block)
+        if title and title not in folded:
+            continue
+        if company and company not in folded:
             continue
         if re.search(r"\bEm andamento\b", block, re.IGNORECASE):
-            return REGISTERED_IN_PROGRESS
-        if re.search(r"\bConcluída\b", block, re.IGNORECASE):
-            return SUBMITTED_CONFIRMED
+            candidates.append(REGISTERED_IN_PROGRESS)
+        elif re.search(r"\bConclu[ií]d[ao]\b", block, re.IGNORECASE):
+            candidates.append(SUBMITTED_CONFIRMED)
+
+    unique = set(candidates)
+    if len(unique) == 1 and (title or company or len(candidates) == 1):
+        return candidates[0]
     return UNCONFIRMED
 
 
@@ -97,10 +99,10 @@ def classify_report(report: str) -> str:
         return "needs_candidate_information"
     if "rascunho" in text and "em andamento" in text:
         return DRAFT
-    if "candidatura registrada no histórico do senior" in text:
+    if "candidatura registrada no histórico" in text:
         if re.search(r"situação no portal:\s*em andamento", text):
             return REGISTERED_IN_PROGRESS
-        if re.search(r"situação no portal:\s*concluída", text):
+        if re.search(r"situação no portal:\s*conclu[ií]d[ao]", text):
             return SUBMITTED_CONFIRMED
         return REGISTERED_IN_PROGRESS
     if any(
@@ -110,6 +112,7 @@ def classify_report(report: str) -> str:
             "inscrição realizada com sucesso",
             "candidatura concluída com sucesso",
             "application submitted successfully",
+            "application received",
             "inscrição confirmada",
         )
     ):
