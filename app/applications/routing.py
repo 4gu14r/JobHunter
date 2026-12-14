@@ -5,12 +5,7 @@ from __future__ import annotations
 import re
 
 from app.applications.platform_registry import identify_portal
-from app.applications.portal_status import (
-    G4F_SKIP_REASON,
-    REGISTERED_IN_PROGRESS,
-    is_g4f_vacancy,
-    should_skip_new_application,
-)
+from app.applications.portal_status import should_skip_new_application
 
 _EASY = re.compile(r"easy apply|candidatura simplificada", re.IGNORECASE)
 _EXTERNAL = re.compile(
@@ -42,26 +37,19 @@ def decide_application(
     prior_status: str | None = None,
     page_html: str | None = None,
 ) -> dict[str, str]:
-    """Plano de uma vaga. Não envia candidatura.
+    """Retorna orientação de roteamento; o agente universal executa a candidatura.
 
-    `registered_in_progress` e `submitted_confirmed` impedem novo envio.
-    LinkedIn externo não é tratado como Senior até o href de destino existir.
+    O destino é determinado pela URL real. Nenhuma empresa ou vaga específica
+    é codificada aqui. Estados anteriores de candidatura impedem reenvio.
     """
-    if is_g4f_vacancy(url):
-        return {
-            "action": "skip_duplicate",
-            "portal": "senior",
-            "status": REGISTERED_IN_PROGRESS,
-            "reason": G4F_SKIP_REASON,
-        }
-
     portal = identify_portal(url)
+
     if should_skip_new_application(prior_status) or prior_status in _BLOCKING:
         return {
             "action": "skip_duplicate",
             "portal": portal,
             "status": prior_status or "registered_in_progress",
-            "reason": "Já existe candidatura ou execução para esta URL. Não reenviar.",
+            "reason": "Já existe candidatura ou execução para esta oportunidade. Não reenviar.",
         }
 
     if portal == "linkedin":
@@ -71,41 +59,28 @@ def decide_application(
                 "action": "linkedin_external",
                 "portal": "linkedin",
                 "status": "pending",
-                "reason": "Anúncio LinkedIn com candidatura externa. Abrir o destino real, sem presumir o portal.",
+                "reason": "Anúncio LinkedIn com candidatura externa. O agente seguirá o destino real.",
             }
         if mode == "easy_apply":
             return {
                 "action": "linkedin_easy_apply",
                 "portal": "linkedin",
                 "status": "pending",
-                "reason": "Anúncio LinkedIn com Easy Apply. Preencher no próprio LinkedIn.",
+                "reason": "Anúncio LinkedIn com Easy Apply. O agente conduzirá as etapas no LinkedIn.",
             }
         return {
             "action": "linkedin_inspect",
             "portal": "linkedin",
             "status": "pending",
-            "reason": "Anúncio LinkedIn sem tipo de candidatura identificado. Inspecionar a página antes de preencher.",
-        }
-
-    if portal == "senior":
-        return {
-            "action": "senior_form",
-            "portal": "senior",
-            "status": "pending",
-            "reason": "Portal Senior. Retomar rascunho se existir; não criar segunda candidatura.",
-        }
-
-    if portal == "unknown":
-        return {
-            "action": "dynamic_navigation",
-            "portal": "unknown",
-            "status": "pending",
-            "reason": "Portal sem adaptador específico. Seguir o link original e os redirecionamentos.",
+            "reason": "Tipo de candidatura ainda não identificado; o agente observará a página.",
         }
 
     return {
-        "action": "portal_adapter",
+        "action": "dynamic_navigation",
         "portal": portal,
         "status": "pending",
-        "reason": f"Destino reconhecido ({portal}) ainda sem envio automático dedicado. Navegação dinâmica com as mesmas regras.",
+        "reason": (
+            f"Destino identificado como {portal}; usar o agente universal de navegação "
+            "para compreender e conduzir o fluxo disponível."
+        ),
     }
