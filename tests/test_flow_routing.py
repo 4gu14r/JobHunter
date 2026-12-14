@@ -52,6 +52,15 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(plan["action"], "skip_duplicate")
         self.assertEqual(plan["status"], "in_progress")
 
+    def test_uncertain_and_human_intervention_states_block_a_new_attempt(self):
+        for status in ("uncertain", "needs_intervention", "needs_review"):
+            with self.subTest(status=status):
+                plan = decide_application(
+                    "https://jobs.example.com/vacancy/999",
+                    prior_status=status,
+                )
+                self.assertEqual(plan["action"], "skip_duplicate")
+
     def test_senior_vacancy_uses_generic_navigation_without_hardcoded_employer(self):
         plan = decide_application(G4F)
         self.assertEqual(plan["action"], "dynamic_navigation")
