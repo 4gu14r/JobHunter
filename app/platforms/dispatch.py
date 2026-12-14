@@ -21,7 +21,7 @@ def route_linkedin_page(page_url: str, html: str) -> dict[str, str]:
             "destination_portal": "linkedin",
             "adapter": "linkedin_easy_apply",
             "ready_to_submit": "false",
-            "detail": "Easy Apply identificado. O preenchimento exige a sessão autenticada do LinkedIn e não é feito aqui.",
+            "detail": "Easy Apply identificado. O agente universal conduzirá as etapas com a sessão autenticada disponível.",
         }
     if mode != "external":
         return {
@@ -36,15 +36,18 @@ def route_linkedin_page(page_url: str, html: str) -> dict[str, str]:
 
     destination = extract_external_apply_url(html, page_url) or ""
     portal = identify_portal(destination) if destination else "unknown"
-    if portal == "senior" and has_dedicated_apply("senior"):
-        adapter = "senior"
-        detail = "Destino Senior. O envio usa o executor Senior e só depois da pré-verificação confirmada. A G4F já registrada não é reenviada."
+    if portal != "unknown" and has_dedicated_apply(portal):
+        adapter = portal
+        detail = f"Destino {portal} com adaptador dedicado."
     elif portal == "unknown" or not destination:
         adapter = "none"
         detail = "Candidatura externa sem URL de destino confiável. Não presumir portal."
     else:
         adapter = "dynamic"
-        detail = f"Destino {portal} sem adaptador de envio. Não preencher neste passo."
+        detail = (
+            f"Destino {portal} identificado. O agente universal Browser Use conduzirá "
+            "a navegação e o formulário conforme a página real."
+        )
     return {
         "mode": "external",
         "source_url": page_url,
