@@ -1,61 +1,84 @@
-# JobHunter — piloto de candidatura Senior (G4F)
+# JobHunter — agente inteligente de candidaturas
 
-O objetivo do JobHunter é receber alertas de vagas por e-mail, analisá-los com Gemini,
-abrir os portais de candidatura e registrar o resultado no SQLite.
+O JobHunter recebe alertas de emprego pelo Gmail, analisa as oportunidades com Gemini,
+abre o link original e utiliza um agente de navegação baseado em Browser Use para
+compreender páginas, acompanhar redirecionamentos e conduzir o processo de candidatura.
+Playwright fornece o navegador; a IA decide as ações observando a página a cada etapa.
 
-## Estado atual
+O link original pode levar diretamente ao LinkedIn, ao site da empresa ou a qualquer
+plataforma de recrutamento. LinkedIn não é uma etapa obrigatória.
 
-Este pacote prioriza concluir e validar **um portal: Senior (vaga G4F)**.
-O executor canônico é `scripts/apply_g4f.py`. O `main.py` ainda é somente um
-verificador básico do ambiente; não é o orquestrador do fluxo completo de e-mails.
+## Estado atual do código
+
+Já existem:
+- integração Gmail e análise de vagas com Gemini;
+- filas separadas de e-mails e candidaturas em SQLite;
+- proteção contra processamento concorrente e reenvio de URLs com estados bloqueadores;
+- agente genérico Browser Use com Gemini, perfil profissional, seleção de currículo e ferramentas de preservação de dados;
+- navegação Playwright de inspeção e identificação de domínios conhecidos;
+- regras de intervenção para CAPTCHA, autenticação e consentimentos legais.
+
+A execução genérica do agente é conectada à fila pelo comando `--apply`.
+Isso ainda não significa que todos os portais foram validados com sessões autenticadas.
+Reconhecimento de domínio não equivale a um adaptador dedicado, e cada novo portal
+precisa de testes reais ou fixtures representativas.
 
 ## Requisitos
 
-- Ubuntu / WSL2
-- Python 3.12+
-- Dependências de `requirements.txt` instaladas no `.venv`
-- `.env` com `GEMINI_API_KEY` ou `GOOGLE_API_KEY` e, opcionalmente, `GEMINI_MODEL`
-- Perfil local em `data/profile/profile.json`
-- Currículo em `data/resumes/Curriculo_Joao_Victor_Administrativo.pdf`
-- Sessão autenticada do portal Senior no perfil de navegador do JobHunter
+- Ubuntu / WSL2 ou Linux;
+- Python 3.12+;
+- dependências de `requirements.txt` instaladas em um ambiente virtual;
+- credenciais locais do Gmail OAuth;
+- `.env` com `GOOGLE_API_KEY` ou `GEMINI_API_KEY` e, opcionalmente, `GEMINI_MODEL`;
+- perfil profissional local em `data/profile/profile.json`;
+- currículos em `data/resumes/`;
+- sessão de navegador autenticada em `data/browser-profile/` quando o portal exigir login.
 
-Os arquivos pessoais, credenciais, banco de dados e perfil do navegador não fazem
-parte do pacote de atualização. Mantenha os arquivos locais já existentes.
+Credenciais, perfil pessoal, currículos, banco de dados e sessão do navegador não devem
+ser commitados. Preserve os arquivos locais existentes.
 
-## Executar o piloto Senior
-
-Na raiz do projeto:
+## Executar análise sem candidatar
 
 ```bash
 source .venv/bin/activate
-python scripts/apply_g4f.py
+python scripts/process_inbox.py --max-results 100
 ```
 
-O executor verifica primeiro se já existe um rascunho da vaga G4F e tenta retomá-lo.
-Só inicia uma nova candidatura quando não encontra rascunho nem envio já registrado
-para a data atual. Se encontrar o formulário na etapa final 3/3, não chama Gemini
-novamente: executa a finalização específica do Senior, trata a pergunta opcional
-“Deseja salvar seus dados?” e procura a confirmação na aba `Candidatou-se`.
-
-A declaração específica da G4F “Li e estou ciente com o termo de uso e privacidade”
-foi autorizada expressamente pelo usuário para esta candidatura. O executor não deve
-marcar outras declarações, consentimentos de marketing ou termos de outros portais.
-
-Se o portal não confirmar o envio, o resultado permanece como não confirmado e o
-executor não repete automaticamente o clique final.
-
-## Testes locais
+## Executar candidaturas automaticamente
 
 ```bash
-python -m py_compile scripts/apply_g4f.py
+source .venv/bin/activate
+python scripts/process_inbox.py --apply --max-results 100 --application-limit 1
+```
+
+O uso de `--apply` é a opção explícita para permitir que o agente navegue e envie
+candidaturas elegíveis da fila, uma por vez, sem exigir uma confirmação manual
+adicional para cada e-mail. CAPTCHA, autenticação, informação pessoal obrigatória
+desconhecida e consentimentos legais continuam interrompendo somente a candidatura
+que exige intervenção.
+
+Para monitoramento contínuo:
+
+```bash
+python scripts/process_inbox.py --watch --apply --max-results 100 --application-limit 1 --interval 300
+```
+
+Interromper o processo durante uma candidatura não provoca reenvio automático:
+a execução interrompida passa para `needs_review` para verificação no portal.
+
+## Testes
+
+```bash
+python -m compileall -q app scripts main.py
 python -m unittest discover -s tests -v
 ```
 
-`pytest` não é necessário para os testes atuais.
+Os testes automatizados não substituem a validação com Gmail, perfil, sessão de
+navegador e portais reais.
 
-## Próxima ordem do projeto
+## Portais
 
-1. Concluir e validar o adaptador Senior como piloto atual.
-2. Implementar e testar o LinkedIn, prioridade original dos portais.
-3. Expandir para os demais portais depois de recuperar e confirmar a lista original.
-4. Integrar o processo completo Gmail → Gemini → candidatura → SQLite.
+Consulte [docs/PORTAIS.md](docs/PORTAIS.md) para a lista de domínios conhecidos
+e o estado real de implementação. O agente universal tenta conduzir destinos
+desconhecidos quando a página é acessível, mas não existe garantia de sucesso
+em portais que ainda não foram validados.
