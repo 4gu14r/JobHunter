@@ -265,6 +265,92 @@ class JobHunterRepository:
         item["result"] = json.loads(item.pop("result_json"))
         return item
 
+    def claim_next_pending_application(self) -> dict[str, Any] | None:
+        """Atomically claim one URL and prevent concurrent duplicate applications.
+
+        The write lock covers both duplicate detection and the transition to
+        processing, so separate workers cannot claim two emails for the same URL.
+        """
+        blocking = (
+            "registered_in_progress",
+            "submitted_confirmed",
+            "processing",
+            "in_progress",
+            "needs_review",
+            "draft_saved",
+        )
+        placeholders = ", ".join("?" for _ in blocking)
+
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+
+            while True:
+                row = connection.execute(
+                    """
+                    SELECT * FROM application_queue
+                    WHERE status = 'pending'
+                    ORDER BY enqueued_at ASC
+                    LIMIT 1
+                    """
+                ).fetchone()
+
+                if row is None:
+                    return None
+
+                prior = connection.execute(
+                    f"""
+                    SELECT message_id, status
+                    FROM application_queue
+                    WHERE application_url = ?
+                      AND message_id != ?
+                      AND status IN ({placeholders})
+                    ORDER BY updated_at DESC
+                    LIMIT 1
+                    """,
+                    (row["application_url"], row["message_id"], *blocking),
+                ).fetchone()
+
+                if prior is not None:
+                    prior_status = prior["status"]
+                    duplicate_status = (
+                        prior_status
+                        if prior_status in {
+                            "registered_in_progress",
+                            "submitted_confirmed",
+                        }
+                        else "needs_review"
+                    )
+                    reason = (
+                        "URL duplicada bloqueada atomicamente. "
+                        f"Registro relacionado: {prior['message_id']} "
+                        f"(estado: {prior_status}). Nenhum segundo envio foi iniciado."
+                    )
+                    connection.execute(
+                        """
+                        UPDATE application_queue
+                        SET status = ?, report = ?, updated_at = CURRENT_TIMESTAMP
+                        WHERE message_id = ? AND status = 'pending'
+                        """,
+                        (duplicate_status, reason, row["message_id"]),
+                    )
+                    continue
+
+                cursor = connection.execute(
+                    """
+                    UPDATE application_queue
+                    SET status = 'processing', attempts = attempts + 1,
+                        last_error = NULL, updated_at = CURRENT_TIMESTAMP
+                    WHERE message_id = ? AND status = 'pending'
+                    """,
+                    (row["message_id"],),
+                )
+                if cursor.rowcount != 1:
+                    continue
+
+                item = dict(row)
+                item["result"] = json.loads(item.pop("result_json"))
+                return item
+
     def mark_application_processing(self, message_id: str) -> bool:
         with self._connect() as connection:
             cursor = connection.execute("""
