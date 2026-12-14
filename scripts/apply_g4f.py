@@ -1,3 +1,10 @@
+"""Executor histórico de uma candidatura de teste, desativado para novas execuções.
+
+Este arquivo preserva o histórico técnico do piloto antigo. Não é um adaptador
+genérico nem faz parte do fluxo oficial de produção. Novas candidaturas devem
+usar scripts/process_inbox.py --apply e o BrowserUseAgent universal.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -848,4 +855,7 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    raise SystemExit(
+        "Executor histórico desativado. "
+        "Use scripts/process_inbox.py --apply para o fluxo genérico."
+    )
