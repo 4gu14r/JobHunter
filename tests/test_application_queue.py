@@ -90,6 +90,25 @@ class ApplicationQueueTests(unittest.TestCase):
             item["application_url"],
         )
 
+    def test_tracking_parameters_do_not_create_a_new_application_identity(self):
+        first = (
+            "https://www.linkedin.com/jobs/view/123/"
+            "?trackingId=first&refId=alpha&currentJobId=123&utm_source=email"
+        )
+        second = (
+            "https://www.linkedin.com/jobs/view/123/"
+            "?trackingId=second&refId=beta&currentJobId=123&utm_source=alert"
+        )
+
+        self.assertEqual(
+            canonicalize_application_url(first),
+            canonicalize_application_url(second),
+        )
+        self.assertIn(
+            "currentJobId=123",
+            canonicalize_application_url(first),
+        )
+
     def test_existing_noncanonical_url_is_migrated_and_blocks_duplicate(self):
         message = {"id": "email-legacy", "subject": "Vaga", "sender": "x", "date": "today"}
         self.repository.enqueue([message])
