@@ -176,14 +176,16 @@ class JobHunterRepository:
             """).fetchone()
         return dict(row) if row else None
 
-    def mark_processing(self, message_id: str) -> None:
+    def mark_processing(self, message_id: str) -> bool:
         with self._connect() as connection:
-            connection.execute("""
+            cursor = connection.execute("""
                 UPDATE email_queue
                 SET status = 'processing', attempts = attempts + 1,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE message_id = ?
+                  AND status = 'pending'
             """, (message_id,))
+        return cursor.rowcount == 1
 
     def complete(self, message: dict[str, Any], result: dict[str, Any]) -> None:
         with self._connect() as connection:

@@ -29,6 +29,20 @@ class ApplicationQueueTests(unittest.TestCase):
         self.assertEqual(item["thread_id"], "thread-1")
         self.assertEqual(item["sender"], "alerts@example.com")
 
+    def test_only_one_worker_can_claim_pending_email(self):
+        message = {
+            "id": "email-claim",
+            "thread_id": "thread-claim",
+            "sender": "alerts@example.com",
+            "subject": "Nova vaga",
+            "date": "today",
+        }
+        self.repository.enqueue([message])
+
+        self.assertTrue(self.repository.mark_processing(message["id"]))
+        self.assertFalse(self.repository.mark_processing(message["id"]))
+        self.assertEqual(self.repository.queue_stats(), {"processing": 1})
+
     def test_job_email_completion_creates_one_application(self):
         message = {
             "id": "email-2",
