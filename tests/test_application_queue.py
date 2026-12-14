@@ -236,6 +236,37 @@ class ApplicationQueueTests(unittest.TestCase):
             {"registered_in_progress": 2},
         )
 
+    def test_uncertain_application_blocks_duplicate_url(self):
+        for message_id in ("email-uncertain-1", "email-uncertain-2"):
+            message = {
+                "id": message_id,
+                "subject": "Vaga",
+                "sender": "alerts@example.com",
+                "date": "today",
+            }
+            self.repository.enqueue([message])
+            self.repository.mark_processing(message_id)
+            self.repository.complete(message, {
+                "is_job_opportunity": True,
+                "company": "Empresa",
+                "position": "Analista",
+                "application_url": "https://jobs.example.com/vacancy/uncertain",
+            })
+
+        first = self.repository.claim_next_pending_application()
+        self.assertEqual(first["message_id"], "email-uncertain-1")
+        self.repository.finish_application(
+            first["message_id"],
+            "uncertain",
+            report="Erro depois do início da navegação; verificar portal.",
+        )
+
+        self.assertIsNone(self.repository.claim_next_pending_application())
+        self.assertEqual(
+            self.repository.application_stats(),
+            {"needs_review": 1, "uncertain": 1},
+        )
+
     def test_interrupted_application_requires_review_not_automatic_replay(self):
         message = {"id": "email-3", "subject": "Vaga", "sender": "x", "date": "today"}
         self.repository.enqueue([message])
