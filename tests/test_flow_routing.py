@@ -43,7 +43,7 @@ class RoutingTests(unittest.TestCase):
         plan = decide_application(LINKEDIN, page_html="Easy Apply")
         self.assertEqual(plan["action"], "linkedin_easy_apply")
 
-    def test_registered_g4f_is_not_reapplied(self):
+    def test_registered_application_is_not_reapplied_for_any_employer(self):
         plan = decide_application(G4F, prior_status="registered_in_progress")
         self.assertEqual(plan["action"], "skip_duplicate")
 
@@ -52,19 +52,18 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(plan["action"], "skip_duplicate")
         self.assertEqual(plan["status"], "in_progress")
 
-    def test_g4f_is_skipped_even_without_local_status(self):
+    def test_senior_vacancy_uses_generic_navigation_without_hardcoded_employer(self):
         plan = decide_application(G4F)
-        self.assertEqual(plan["action"], "skip_duplicate")
-        self.assertEqual(plan["status"], "registered_in_progress")
-        self.assertIn("06/12/2026", plan["reason"])
+        self.assertEqual(plan["action"], "dynamic_navigation")
+        self.assertEqual(plan["portal"], "senior")
 
-    def test_another_senior_vacancy_is_not_the_g4f_block(self):
+    def test_another_senior_vacancy_uses_same_generic_navigation(self):
         other = (
             "https://acme.portaldetalentos.senior.com.br/"
             "vacancy/11111111-2222-3333-4444-555555555555"
         )
         plan = decide_application(other)
-        self.assertEqual(plan["action"], "senior_form")
+        self.assertEqual(plan["action"], "dynamic_navigation")
 
     def test_unknown_portal_stays_dynamic(self):
         plan = decide_application("https://carreiras.empresa.com.br/vaga/1")
