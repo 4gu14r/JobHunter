@@ -116,6 +116,7 @@ def collect_checks(root: Path = ROOT) -> list[Check]:
         ("googleapiclient.discovery", "Google API Client"),
         ("google_auth_oauthlib.flow", "Google OAuth"),
         ("browser_use", "Browser Use"),
+        ("pydantic_ai.models.google", "Pydantic AI Google provider"),
         ("playwright", "Playwright"),
     ):
         available = _module_available(module)
@@ -191,6 +192,18 @@ def collect_checks(root: Path = ROOT) -> list[Check]:
         "Currículos locais",
         "OK" if existing_resumes else "FAIL",
         f"{existing_resumes}/2 currículos padrão encontrados (nomes e conteúdo ocultos)",
+    ))
+
+    headless_value = (
+        os.environ.get("JOBHUNTER_HEADLESS")
+        or env_values.get("JOBHUNTER_HEADLESS", "true")
+    ).strip().lower()
+    headless_enabled = headless_value not in {"0", "false", "no", "off"}
+    checks.append(Check(
+        "Modo do navegador",
+        "INFO",
+        "headless (adequado ao worker)" if headless_enabled
+        else "visível (adequado ao login manual/teste assistido)",
     ))
 
     browser_profile = root / "data" / "browser-profile"
