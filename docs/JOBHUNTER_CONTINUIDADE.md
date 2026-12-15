@@ -438,7 +438,7 @@ A partir desta data, o repositório adota um fluxo Gitflow simplificado:
 - `python scripts/process_inbox.py --repair-processed-email-trash` confere somente as mensagens classificadas como oportunidades, move as que ainda não têm a etiqueta `TRASH` e restaura à Caixa de Entrada mensagens sem vaga que a versão anterior tenha movido. Mantém falhas pendentes. Não usa Gemini, não reanalisa e não abre candidaturas.
 - `python scripts/process_inbox.py --show-summary` distingue e-mails confirmados na Lixeira e pendentes.
 - `python scripts/process_inbox.py --show-opportunities` lista vagas distintas com decisão, senioridade, pontuação, confiança, motivos e link, permitindo auditar os casos em revisão.
-- A trilha de filtro local também precisa mover a mensagem para a Lixeira depois da persistência; nunca descartar antes de salvar.
+- A trilha do filtro local também persiste o resultado, mas não move a mensagem para a Lixeira, pois a classificação local identifica mensagens que não são oportunidades de emprego.
 
 ### Reclassificação do banco já existente
 - Registros antigos que não têm `fit_assessment` aparecem como `fit_unassessed`; não são considerados aprovados.
