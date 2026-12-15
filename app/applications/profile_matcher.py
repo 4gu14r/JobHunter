@@ -132,7 +132,8 @@ def normalize_fit_assessment(
     trainee_blocked = seniority == "trainee"
     if title_seniority == "senior":
         seniority = "senior"
-    if seniority_blocked or trainee_blocked:
+    hard_level_block = seniority_blocked or trainee_blocked
+    if hard_level_block:
         decision = "skip"
 
     try:
@@ -145,9 +146,9 @@ def normalize_fit_assessment(
     except (TypeError, ValueError):
         confidence = 0.0
 
-    if not seniority_blocked and not safe_profile:
+    if not hard_level_block and not safe_profile:
         decision = "review"
-    elif not seniority_blocked and decision == "apply" and (score < 65 or confidence < 0.65):
+    elif not hard_level_block and decision == "apply" and (score < 65 or confidence < 0.65):
         decision = "review"
 
     reasons = raw.get("reasons", [])
