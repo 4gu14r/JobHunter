@@ -90,7 +90,8 @@ class JobHunterRepository:
                     analyzed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     is_job_opportunity INTEGER NOT NULL,
                     confidence INTEGER,
-                    result_json TEXT NOT NULL
+                    result_json TEXT NOT NULL,
+                    email_category TEXT NOT NULL DEFAULT 'unknown'
                 )
             """)
 
@@ -132,6 +133,20 @@ class JobHunterRepository:
                 row["name"]
                 for row in connection.execute("PRAGMA table_info(processed_emails)").fetchall()
             }
+            if "email_category" not in processed_columns:
+                connection.execute("""
+                    ALTER TABLE processed_emails
+                    ADD COLUMN email_category TEXT NOT NULL DEFAULT 'unknown'
+                """)
+                connection.execute("""
+                    UPDATE processed_emails
+                    SET email_category = CASE
+                        WHEN is_job_opportunity = 1 THEN 'job_opportunity'
+                        ELSE 'unknown'
+                    END
+                """)
+                processed_columns.add("email_category")
+
             new_trash_column = "trash_status" not in processed_columns
             if new_trash_column:
                 connection.execute("""
@@ -217,14 +232,29 @@ class JobHunterRepository:
                 )
             return len(interrupted)
 
-    def next_pending(self) -> dict[str, Any] | None:
+    def next_pending(self, message_ids: list[str] | None = None) -> dict[str, Any] | None:
         with self._connect() as connection:
-            row = connection.execute("""
-                SELECT * FROM email_queue
-                WHERE status = 'pending'
-                ORDER BY enqueued_at ASC
-                LIMIT 1
-            """).fetchone()
+            if message_ids is not None:
+                allowed_ids = list(dict.fromkeys(str(item) for item in message_ids if item))
+                if not allowed_ids:
+                    return None
+                placeholders = ",".join("?" for _ in allowed_ids)
+                row = connection.execute(
+                    f"""
+                    SELECT * FROM email_queue
+                    WHERE status = 'pending' AND message_id IN ({placeholders})
+                    ORDER BY enqueued_at ASC
+                    LIMIT 1
+                    """,
+                    allowed_ids,
+                ).fetchone()
+            else:
+                row = connection.execute("""
+                    SELECT * FROM email_queue
+                    WHERE status = 'pending'
+                    ORDER BY enqueued_at ASC
+                    LIMIT 1
+                """).fetchone()
         return dict(row) if row else None
 
     def mark_processing(self, message_id: str) -> bool:
@@ -279,25 +309,38 @@ class JobHunterRepository:
         return None
 
     def complete(self, message: dict[str, Any], result: dict[str, Any]) -> None:
-        """Persist results; only actual job-vacancy emails are eligible for Gmail trash."""
-        trash_status = (
-            "pending" if result.get("is_job_opportunity") is True else "not_required"
-        )
+        """Persist vacancy and professional-notification classification independently."""
+        is_job_opportunity = result.get("is_job_opportunity") is True
+        category = str(
+            result.get("email_category")
+            or ("job_opportunity" if is_job_opportunity else "unknown")
+        ).strip().casefold()
+        if is_job_opportunity:
+            category = "job_opportunity"
+        if category not in {
+            "job_opportunity", "professional_notification", "unrelated", "unknown",
+        }:
+            category = "unknown"
+        result["email_category"] = category
+        trash_eligible = is_job_opportunity or category == "professional_notification"
+        trash_status = "pending" if trash_eligible else "not_required"
+
         with self._connect() as connection:
             connection.execute("""
                 INSERT OR REPLACE INTO processed_emails (
                     message_id, thread_id, sender, subject, email_date,
-                    is_job_opportunity, confidence, result_json, trash_status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    is_job_opportunity, confidence, result_json, email_category, trash_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 message["id"],
                 message.get("thread_id") or message.get("threadId"),
                 message.get("sender") or message.get("from", ""),
                 message.get("subject", ""),
                 message.get("date", ""),
-                int(result.get("is_job_opportunity") is True),
+                int(is_job_opportunity),
                 result.get("confidence"),
                 json.dumps(result, ensure_ascii=False),
+                category,
                 trash_status,
             ))
 
@@ -457,16 +500,107 @@ class JobHunterRepository:
         return bool(row and row["is_job_opportunity"])
 
     def processed_emails_for_trash_audit(self, limit: int = 5000) -> list[dict[str, Any]]:
-        """Return only actual vacancy emails eligible for the Gmail trash."""
+        """Return only jobs and explicitly classified professional notifications."""
         with self._connect() as connection:
             rows = connection.execute("""
-                SELECT message_id, subject, trash_status
+                SELECT message_id, subject, email_category, trash_status
                 FROM processed_emails
                 WHERE is_job_opportunity = 1
+                   OR email_category = 'professional_notification'
                 ORDER BY analyzed_at ASC
                 LIMIT ?
             """, (max(1, min(int(limit), 10000)),)).fetchall()
         return [dict(row) for row in rows]
+
+    def processed_non_opportunity_emails_for_triage(self, limit: int = 5000) -> list[dict[str, Any]]:
+        """Return processed non-vacancy emails for narrowly-scoped local reclassification."""
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT message_id, subject, sender, email_category
+                FROM processed_emails
+                WHERE is_job_opportunity = 0
+                  AND email_category <> 'professional_notification'
+                ORDER BY analyzed_at DESC
+                LIMIT ?
+            """, (max(1, min(int(limit), 10000)),)).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_professional_notification(self, message_id: str, reason: str) -> bool:
+        """Mark a clear professional notification for trash, without turning it into a vacancy."""
+        with self._connect() as connection:
+            row = connection.execute("""
+                SELECT result_json FROM processed_emails
+                WHERE message_id = ? AND is_job_opportunity = 0
+            """, (message_id,)).fetchone()
+            if not row:
+                return False
+            try:
+                result = json.loads(row["result_json"])
+            except (TypeError, json.JSONDecodeError):
+                result = {}
+            result["email_category"] = "professional_notification"
+            result["summary"] = reason
+            cursor = connection.execute("""
+                UPDATE processed_emails
+                SET email_category = 'professional_notification',
+                    trash_status = 'pending',
+                    result_json = ?
+                WHERE message_id = ? AND is_job_opportunity = 0
+            """, (json.dumps(result, ensure_ascii=False), message_id))
+        return cursor.rowcount == 1
+
+    def requeue_processed_email_for_reanalysis(self, message_id: str) -> bool:
+        """Requeue one known false-negative job alert, without ingesting other Inbox mail."""
+        with self._connect() as connection:
+            cursor = connection.execute("""
+                UPDATE email_queue
+                SET status = 'pending', attempts = 0, last_error = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE message_id = ? AND status = 'completed'
+                  AND EXISTS (
+                      SELECT 1 FROM processed_emails
+                      WHERE processed_emails.message_id = email_queue.message_id
+                        AND processed_emails.is_job_opportunity = 0
+                  )
+            """, (message_id,))
+        return cursor.rowcount == 1
+
+    def transient_failed_emails(self, limit: int = 5000) -> list[dict[str, Any]]:
+        """Find only queue failures that clearly came from transient Gemini provider errors."""
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT message_id, subject, sender, last_error
+                FROM email_queue
+                WHERE status = 'failed'
+                  AND (
+                    UPPER(COALESCE(last_error, '')) LIKE '%503%'
+                    OR UPPER(COALESCE(last_error, '')) LIKE '%UNAVAILABLE%'
+                    OR UPPER(COALESCE(last_error, '')) LIKE '%429%'
+                    OR UPPER(COALESCE(last_error, '')) LIKE '%RESOURCE_EXHAUSTED%'
+                    OR UPPER(COALESCE(last_error, '')) LIKE '%QUOTA EXCEEDED%'
+                  )
+                ORDER BY updated_at ASC
+                LIMIT ?
+            """, (max(1, min(int(limit), 10000)),)).fetchall()
+        return [dict(row) for row in rows]
+
+    def requeue_transient_failed_email(self, message_id: str) -> bool:
+        """Reset one specifically selected transient failure for a bounded new run."""
+        with self._connect() as connection:
+            cursor = connection.execute("""
+                UPDATE email_queue
+                SET status = 'pending', attempts = 0, last_error = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE message_id = ? AND status = 'failed'
+                  AND (
+                    UPPER(COALESCE(last_error, '')) LIKE '%503%'
+                    OR UPPER(COALESCE(last_error, '')) LIKE '%UNAVAILABLE%'
+                    OR UPPER(COALESCE(last_error, '')) LIKE '%429%'
+                    OR UPPER(COALESCE(last_error, '')) LIKE '%RESOURCE_EXHAUSTED%'
+                    OR UPPER(COALESCE(last_error, '')) LIKE '%QUOTA EXCEEDED%'
+                  )
+            """, (message_id,))
+        return cursor.rowcount == 1
 
     def processed_non_opportunities_for_restore(self, limit: int = 5000) -> list[dict[str, Any]]:
         """Return non-vacancy emails previously marked pending/trashed by older code."""
@@ -487,6 +621,7 @@ class JobHunterRepository:
                 UPDATE processed_emails
                 SET trash_status = 'not_required'
                 WHERE message_id = ? AND is_job_opportunity = 0
+                  AND email_category <> 'professional_notification'
             """, (message_id,))
 
     def mark_email_trash_pending(self, message_id: str) -> None:
@@ -510,17 +645,32 @@ class JobHunterRepository:
             rows = connection.execute("""
                 SELECT message_id
                 FROM processed_emails
-                WHERE is_job_opportunity = 1 AND trash_status = 'pending'
+                WHERE (is_job_opportunity = 1 OR email_category = 'professional_notification')
+                  AND trash_status = 'pending'
                 ORDER BY analyzed_at ASC
                 LIMIT ?
             """, (max(1, min(int(limit), 500)),)).fetchall()
         return [str(row["message_id"]) for row in rows]
 
+    def is_email_trash_eligible(self, message_id: str) -> bool:
+        with self._connect() as connection:
+            row = connection.execute("""
+                SELECT is_job_opportunity, email_category
+                FROM processed_emails
+                WHERE message_id = ?
+            """, (message_id,)).fetchone()
+        return bool(
+            row and (
+                row["is_job_opportunity"]
+                or row["email_category"] == "professional_notification"
+            )
+        )
+
     def triage_stats(self) -> dict[str, Any]:
         """Return analyzed email counts and deduplicated opportunity counts."""
         with self._connect() as connection:
             rows = connection.execute("""
-                SELECT message_id, is_job_opportunity, result_json, trash_status
+                SELECT message_id, is_job_opportunity, result_json, email_category, trash_status
                 FROM processed_emails
             """).fetchall()
             app_rows = connection.execute("""
@@ -540,13 +690,21 @@ class JobHunterRepository:
             "fit_unassessed": 0,
             "opportunities_without_link": 0,
             "emails_pending_trash": 0,
+            "professional_notifications": sum(
+                1 for row in rows
+                if row["email_category"] == "professional_notification"
+            ),
             "emails_trashed_confirmed": sum(
                 1 for row in rows
-                if row["is_job_opportunity"] and row["trash_status"] == "trashed"
+                if (
+                    row["is_job_opportunity"]
+                    or row["email_category"] == "professional_notification"
+                ) and row["trash_status"] == "trashed"
             ),
             "emails_non_opportunities_awaiting_restore": sum(
                 1 for row in rows
                 if not row["is_job_opportunity"]
+                and row["email_category"] != "professional_notification"
                 and row["trash_status"] in {"pending_restore", "pending", "trashed"}
             ),
             "applications": {row["status"]: row["total"] for row in app_rows},
@@ -559,7 +717,10 @@ class JobHunterRepository:
 
         opportunities: dict[tuple[str, ...], dict[str, Any]] = {}
         for row in rows:
-            if row["is_job_opportunity"] and row["trash_status"] == "pending":
+            if (
+                row["is_job_opportunity"]
+                or row["email_category"] == "professional_notification"
+            ) and row["trash_status"] == "pending":
                 stats["emails_pending_trash"] += 1
             if not row["is_job_opportunity"]:
                 stats["non_opportunities"] += 1
