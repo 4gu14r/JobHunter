@@ -573,12 +573,16 @@ class JobHunterRepository:
                 application_url = result.get("application_url")
                 if isinstance(application_url, str) and application_url.strip():
                     application_url = canonicalize_application_url(application_url)
-                    duplicate = connection.execute("""
-                        SELECT 1 FROM application_queue
-                        WHERE application_url = ? LIMIT 1
-                    """, (application_url,)).fetchone()
+                    existing_urls = connection.execute("""
+                        SELECT application_url FROM application_queue
+                        WHERE application_url IS NOT NULL
+                    """).fetchall()
+                    duplicate = any(
+                        canonicalize_application_url(row["application_url"]) == application_url
+                        for row in existing_urls
+                    )
                     prior = self._standalone_application_status(connection, application_url)
-                    if duplicate is None and prior is None:
+                    if not duplicate and prior is None:
                         connection.execute("""
                             INSERT OR IGNORE INTO application_queue (
                                 message_id, application_url, company, position, result_json
