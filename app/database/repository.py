@@ -48,7 +48,14 @@ def canonicalize_application_url(url: str) -> str:
     netloc = host if not port or default_port else f"{host}:{port}"
 
     path = parsed.path.rstrip("/") or "/"
-    query_items = [
+    path_segments = [segment for segment in path.split("/") if segment]
+    linkedin_job_url = (
+        (host == "linkedin.com" or host.endswith(".linkedin.com"))
+        and len(path_segments) >= 3
+        and path_segments[-3:-1] == ["jobs", "view"]
+        and path_segments[-1].isdigit()
+    )
+    query_items = [] if linkedin_job_url else [
         (key, item)
         for key, item in parse_qsl(parsed.query, keep_blank_values=True)
         if key.casefold() not in _TRACKING_QUERY_KEYS
@@ -581,10 +588,15 @@ class JobHunterRepository:
                 continue
 
             url = result.get("application_url")
+            canonical_url = (
+                canonicalize_application_url(url)
+                if isinstance(url, str) and url.strip()
+                else None
+            )
             company = str(result.get("company") or "Empresa não identificada").strip()
             position = str(result.get("position") or "Cargo não identificado").strip()
-            if isinstance(url, str) and url.strip():
-                key = ("url", canonicalize_application_url(url))
+            if canonical_url:
+                key = ("url", canonical_url)
             elif company != "Empresa não identificada" and position != "Cargo não identificado":
                 key = ("role", " ".join(company.casefold().split()), " ".join(position.casefold().split()))
             else:
@@ -607,7 +619,7 @@ class JobHunterRepository:
             item = grouped.setdefault(key, {
                 "company": company,
                 "position": position,
-                "application_url": url,
+                "application_url": canonical_url,
                 "seniority": str(fit.get("seniority") or "unknown"),
                 "decision": decision,
                 "match_score": score,
@@ -625,7 +637,7 @@ class JobHunterRepository:
                 item["seniority"] = str(fit.get("seniority") or "unknown")
                 item["company"] = company
                 item["position"] = position
-                item["application_url"] = url or item["application_url"]
+                item["application_url"] = canonical_url or item["application_url"]
 
             for field in ("reasons", "missing_requirements"):
                 values = fit.get(field, [])
