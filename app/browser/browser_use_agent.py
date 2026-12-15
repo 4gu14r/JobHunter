@@ -726,6 +726,8 @@ O plano não autoriza envio final nem substitui as regras de segurança abaixo.
 
 ESTADO DO COFRE:
 {vault_state}
+E-MAILS DISPONÍVEIS COMO SEGREDOS:
+{", ".join(f"account_email_{index}" for index in range(1, len(email_candidates) + 1))}
 
 AUTENTICAÇÃO E CADASTRO:
 - Você está autorizado a criar uma conta neste portal usando os dados do perfil.
