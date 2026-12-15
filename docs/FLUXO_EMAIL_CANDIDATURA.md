@@ -22,7 +22,7 @@ Cada ciclo processa e-mails novos e tenta uma candidatura por vez.
 
 ## Estados
 
-A fila de candidaturas (`application_queue`) é separada da fila de e-mails. Os estados incluem `pending`, `processing`, `submitted_confirmed`, `needs_intervention`, `draft_saved`, `in_progress`, `uncertain`, `failed` e `needs_review`.
+A fila de candidaturas (`application_queue`) é separada da fila de e-mails. Os estados incluem `pending`, `processing`, `registered_in_progress`, `submitted_confirmed`, `needs_intervention`, `draft_saved`, `in_progress`, `uncertain`, `failed` e `needs_review`. `registered_in_progress` significa candidatura já registrada no portal e ainda em andamento, não processo seletivo concluído. A mesma URL não é enviada de novo.
 
 Uma execução interrompida durante uma candidatura não é repetida automaticamente: ela passa para `needs_review`, para evitar envio duplicado. A análise de um e-mail concluída não significa que a candidatura foi enviada.
 

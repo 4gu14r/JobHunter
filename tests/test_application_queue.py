@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.database.repository import JobHunterRepository
+from app.database.repository import JobHunterRepository, canonicalize_application_url
 
 
 class ApplicationQueueTests(unittest.TestCase):
@@ -28,6 +28,20 @@ class ApplicationQueueTests(unittest.TestCase):
         item = self.repository.next_pending()
         self.assertEqual(item["thread_id"], "thread-1")
         self.assertEqual(item["sender"], "alerts@example.com")
+
+    def test_only_one_worker_can_claim_pending_email(self):
+        message = {
+            "id": "email-claim",
+            "thread_id": "thread-claim",
+            "sender": "alerts@example.com",
+            "subject": "Nova vaga",
+            "date": "today",
+        }
+        self.repository.enqueue([message])
+
+        self.assertTrue(self.repository.mark_processing(message["id"]))
+        self.assertFalse(self.repository.mark_processing(message["id"]))
+        self.assertEqual(self.repository.queue_stats(), {"processing": 1})
 
     def test_job_email_completion_creates_one_application(self):
         message = {
@@ -57,6 +71,86 @@ class ApplicationQueueTests(unittest.TestCase):
         # Re-completing an email must not create a second application row.
         self.repository.complete(message, result)
         self.assertEqual(self.repository.application_stats(), {"pending": 1})
+
+    def test_application_url_is_canonicalized_when_queued(self):
+        message = {"id": "email-canonical", "subject": "Vaga", "sender": "x", "date": "today"}
+        self.repository.enqueue([message])
+        self.repository.mark_processing(message["id"])
+        self.repository.complete(message, {
+            "is_job_opportunity": True,
+            "company": "Empresa",
+            "position": "Cargo",
+            "application_url": "HTTPS://JOBS.EXAMPLE.COM:443/vacancy/123/#apply",
+        })
+
+        item = self.repository.next_pending_application()
+        self.assertEqual(item["application_url"], "https://jobs.example.com/vacancy/123")
+        self.assertEqual(
+            canonicalize_application_url("https://jobs.example.com/vacancy/123/"),
+            item["application_url"],
+        )
+
+    def test_existing_noncanonical_url_is_migrated_and_blocks_duplicate(self):
+        message = {"id": "email-legacy", "subject": "Vaga", "sender": "x", "date": "today"}
+        self.repository.enqueue([message])
+        self.repository.mark_processing(message["id"])
+        self.repository.complete(message, {
+            "is_job_opportunity": True,
+            "company": "Empresa",
+            "position": "Cargo",
+            "application_url": "https://jobs.example.com/vacancy/123/",
+        })
+        self.repository.mark_application_processing(message["id"])
+        self.repository.finish_application(message["id"], "in_progress")
+        with self.repository._connect() as connection:
+            connection.execute(
+                "UPDATE application_queue SET application_url = ? WHERE message_id = ?",
+                ("HTTPS://JOBS.EXAMPLE.COM:443/vacancy/123/#details", message["id"]),
+            )
+
+        self.repository.initialize()
+
+        self.assertEqual(
+            self.repository.blocking_status_for_url(
+                "https://jobs.example.com/vacancy/123", "another-message"
+            ),
+            "in_progress",
+        )
+
+    def test_in_progress_blocks_duplicate_application(self):
+        message = {"id": "email-in-progress", "subject": "Vaga", "sender": "x", "date": "today"}
+        self.repository.enqueue([message])
+        self.repository.mark_processing(message["id"])
+        self.repository.complete(message, {
+            "is_job_opportunity": True,
+            "company": "Empresa",
+            "position": "Cargo",
+            "application_url": "https://jobs.example.com/vacancy/789",
+        })
+        self.repository.mark_application_processing(message["id"])
+        self.repository.finish_application(message["id"], "in_progress")
+
+        self.assertEqual(
+            self.repository.blocking_status_for_url(
+                "https://JOBS.EXAMPLE.COM:443/vacancy/789/", "another-message"
+            ),
+            "in_progress",
+        )
+
+    def test_only_one_worker_can_claim_pending_application(self):
+        message = {"id": "email-claim", "subject": "Vaga", "sender": "x", "date": "today"}
+        self.repository.enqueue([message])
+        self.repository.mark_processing(message["id"])
+        self.repository.complete(message, {
+            "is_job_opportunity": True,
+            "company": "Empresa",
+            "position": "Cargo",
+            "application_url": "https://jobs.example.com/vacancy/claim",
+        })
+
+        self.assertTrue(self.repository.mark_application_processing(message["id"]))
+        self.assertFalse(self.repository.mark_application_processing(message["id"]))
+        self.assertEqual(self.repository.application_stats(), {"processing": 1})
 
     def test_interrupted_application_requires_review_not_automatic_replay(self):
         message = {"id": "email-3", "subject": "Vaga", "sender": "x", "date": "today"}

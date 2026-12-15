@@ -22,7 +22,14 @@ from playwright.async_api import async_playwright
 
 from app.applications.data_preservation import format_month_for_control
 from app.applications.browser_tools import create_application_tools
-from app.ai.gemini_rate_limiter import create_rate_limited_google_model
+from app.applications.portal_status import (
+    REGISTERED_IN_PROGRESS,
+    SUBMITTED_CONFIRMED,
+    classify_report,
+    classify_senior_history,
+    should_skip_new_application,
+)
+from app.database.repository import canonicalize_application_url
 
 PROFILE_DIR = ROOT / "data" / "browser-profile"
 WORKSPACE = ROOT / "data" / "application_workspace" / "g4f"
@@ -34,6 +41,7 @@ URL = (
     "https://g4f.portaldetalentos.senior.com.br/"
     "vacancy/73d73f62-91e4-45ad-8d2e-0851826d96ea"
 )
+CANONICAL_URL = canonicalize_application_url(URL)
 COMPANY = "G4F"
 POSITION = "Assistente Técnico Administrativo"
 DEFAULT_G4F_CLT_FALLBACK = 3500
@@ -134,7 +142,7 @@ def save_result(status: str, report: str, salary_expectation: float | None = Non
             (
                 COMPANY,
                 POSITION,
-                URL,
+                CANONICAL_URL,
                 status,
                 str(RESUME),
                 salary_expectation,
@@ -150,7 +158,7 @@ def save_result(status: str, report: str, salary_expectation: float | None = Non
             {
                 "company": COMPANY,
                 "position": POSITION,
-                "application_url": URL,
+                "application_url": CANONICAL_URL,
                 "status": status,
                 "report": report,
                 "created_at": datetime.now(timezone.utc).isoformat(),
@@ -162,33 +170,25 @@ def save_result(status: str, report: str, salary_expectation: float | None = Non
     )
 
 
-def classify_result(report: str) -> str:
-    text = report.casefold()
+def latest_run_status(application_url: str) -> str | None:
+    if not DB.exists():
+        return None
+    canonical_url = canonicalize_application_url(application_url)
+    with sqlite3.connect(DB, timeout=30) as connection:
+        rows = connection.execute(
+            """
+            SELECT application_url, status FROM application_runs
+            ORDER BY id DESC
+            """,
+        ).fetchall()
+    for stored_url, status in rows:
+        if canonicalize_application_url(stored_url) == canonical_url:
+            return status
+    return None
 
-    if re.search(r"captcha|recaptcha|hcaptcha", text):
-        return "captcha_required"
-    if any(term in text for term in (
-        "pagamento obrigatório", "pagar para se candidatar", "payment required"
-    )):
-        return "blocked_paid_application"
-    if any(term in text for term in (
-        "dado obrigatório não disponível",
-        "informação obrigatória ausente",
-        "precisa informar",
-        "aguardando informação do candidato",
-        "missing required information",
-    )):
-        return "needs_candidate_information"
-    if any(term in text for term in (
-        "candidatura enviada com sucesso",
-        "inscrição realizada com sucesso",
-        "candidatura concluída com sucesso",
-        "application submitted successfully",
-        "inscrição confirmada",
-        "candidatura registrada no histórico do senior",
-    )):
-        return "submitted_confirmed"
-    return "finished_without_submission_confirmation"
+
+def classify_result(report: str) -> str:
+    return classify_report(report)
 
 
 def build_task(profile: dict, resume_path: Path, salary_clt_fallback: int) -> str:
@@ -725,32 +725,21 @@ async def human_consent_handoff(browser: Browser, report: str) -> str:
             body = await page.locator("body").inner_text(timeout=10000)
 
         today = datetime.now().astimezone().strftime("%d/%m/%Y")
-        lines = body.splitlines()
-
-        for index, line in enumerate(lines):
-            if "ASSISTENTE TECNICO ADMINIST" not in line.upper():
-                continue
-
-            # A aba Candidatou-se é diferente da aba Rascunhos.
-            block = "\\n".join(lines[index:index + 8])
-
-            if today not in block:
-                continue
-
-            portal_status = None
-
-            if re.search(r"\\bEm andamento\\b", block, re.I):
-                portal_status = "Em andamento"
-            elif re.search(r"\\bConcluída\\b", block, re.I):
-                portal_status = "Concluída"
-
-            if portal_status:
-                return report + (
-                    f"\\nCANDIDATURA REGISTRADA NO HISTÓRICO DO SENIOR — "
-                    f"Assistente Técnico Administrativo / G4F em {today}. "
-                    f"Situação no portal: {portal_status}.\\n"
-                    + block
-                )
+        history_status = classify_senior_history(body, today=today)
+        if history_status == REGISTERED_IN_PROGRESS:
+            return report + (
+                f"\nCANDIDATURA REGISTRADA NO HISTÓRICO DO SENIOR — "
+                f"Assistente Técnico Administrativo / G4F em {today}. "
+                f"Situação no portal: Em andamento.\n"
+                + body[-1800:]
+            )
+        if history_status == SUBMITTED_CONFIRMED:
+            return report + (
+                f"\nCANDIDATURA REGISTRADA NO HISTÓRICO DO SENIOR — "
+                f"Assistente Técnico Administrativo / G4F em {today}. "
+                f"Situação no portal: Concluída.\n"
+                + body[-1800:]
+            )
 
         # If no submitted record exists, see whether the portal still retains a draft.
         if await page.get_by_text("Rascunhos", exact=True).count() == 1:
@@ -764,6 +753,14 @@ async def human_consent_handoff(browser: Browser, report: str) -> str:
 
 
 async def main() -> int:
+    prior = latest_run_status(CANONICAL_URL)
+    if should_skip_new_application(prior):
+        print(
+            f"Candidatura G4F já registrada (status={prior}). "
+            "Nenhuma nova candidatura será aberta."
+        )
+        return 0
+
     profile, model_name = load_configuration()
     resume_path = prepare_workspace(profile)
     ensure_browser_closed()
