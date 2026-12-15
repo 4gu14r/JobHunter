@@ -317,7 +317,8 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 - Instalação isolada: python scripts/setup_stagehand.py. O pacote stagehand==4.5.0 está fixado em requirements-stagehand.txt; o ambiente principal permanece inalterado. Sem o ambiente isolado, Browser Use mantém o fallback Chromium próprio.
 
 ### Pensador + Browser Use
-- O Pensador recebe a identidade/localidade canônica do perfil e a observação da página após cada ciclo curto do Browser Use.
+- O Pensador recebe a identidade/localidade canônica, o perfil profissional e a observação da página após cada ciclo curto do Browser Use.
+- O plano tipado inclui field_decisions por campo observado: rótulo, ação (fill/preserve/skip_optional/leave_blank), resposta, justificativa, chaves de origem do perfil e confiança. O Browser Use recebe essas decisões na próxima rodada e confere novamente o rótulo antes de executar.
 - A decisão de continuar exige uma próxima interação concreta em `next_step`; se ela estiver vazia, o Pensador interrompe com segurança.
 - O relatório do executor deve descrever URL atual, título, etapa, ação executada, resultado, campos/opções relevantes e erros de validação.
 - Browser Use 1.0.9 executa células Python persistentes. `max_steps=2` reserva uma célula de execução e a entrega final; o prompt limita cada ciclo a uma ação que altere a página. Isso não equivale a callback garantido depois de cada clique individual. Não afirmar controle por clique que a API não fornece.
