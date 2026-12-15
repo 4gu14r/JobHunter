@@ -148,7 +148,7 @@ def log_triage_summary(repository) -> None:
     applications = stats["applications"]
     logging.info(
         "Resumo acumulado da triagem: e-mails analisados=%s | e-mails com vaga=%s | "
-        "oportunidades distintas=%s | não são vagas=%s | compatíveis (Júnior/Pleno e perfil)=%s | "
+        "oportunidades distintas=%s | não são vagas=%s | compatíveis (Estágio/Trainee/Júnior/Pleno e perfil)=%s | "
         "fora do perfil/nível=%s | sem aprovação automática=%s | "
         "histórico sem avaliação=%s | vagas sem link=%s | e-mails aguardando Lixeira=%s",
         stats["emails_analyzed"],
@@ -177,7 +177,7 @@ def print_triage_summary(repository) -> None:
     print(f"E-mails que continham oportunidade: {stats['opportunity_alerts']}")
     print(f"Oportunidades distintas identificadas: {stats['opportunities_identified']}")
     print(f"E-mails que não são oportunidades: {stats['non_opportunities']}")
-    print(f"Compatíveis com o perfil (Júnior/Pleno): {stats['fit_apply']}")
+    print(f"Compatíveis com o perfil (Estágio/Trainee/Júnior/Pleno): {stats['fit_apply']}")
     print(f"Fora do perfil ou acima do nível permitido: {stats['fit_skip']}")
     print(f"Sem aprovação automática (não vão para candidatura): {stats['fit_review']}")
     print(f"Oportunidades antigas ainda sem avaliação: {stats['fit_unassessed']}")
