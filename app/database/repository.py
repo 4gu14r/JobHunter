@@ -87,8 +87,8 @@ class JobHunterRepository:
                     )
                 """, (
                     message["id"],
-                    message.get("thread_id") or message.get("threadId"),
-                    message.get("sender") or message.get("from", ""),
+                    message.get("thread_id") or message.get("thread_id") or message.get("threadId"),
+                    message.get("sender") or message.get("sender") or message.get("from", ""),
                     message.get("subject", ""),
                     message.get("date", ""),
                     message["id"],
@@ -162,18 +162,31 @@ class JobHunterRepository:
             """, (message["id"],))
 
             application_url = result.get("application_url")
-            if result.get("is_job_opportunity") is True and isinstance(application_url, str) and application_url.strip():
-                connection.execute("""
-                    INSERT OR IGNORE INTO application_queue (
-                        message_id, application_url, company, position, result_json
-                    ) VALUES (?, ?, ?, ?, ?)
-                """, (
-                    message["id"],
-                    application_url.strip(),
-                    result.get("company"),
-                    result.get("position"),
-                    json.dumps(result, ensure_ascii=False),
-                ))
+            if (
+                result.get("is_job_opportunity") is True
+                and isinstance(application_url, str)
+                and application_url.strip()
+            ):
+                application_url = application_url.strip()
+                duplicate = connection.execute(
+                    "SELECT 1 FROM application_queue "
+                    "WHERE application_url = ? LIMIT 1",
+                    (application_url,),
+                ).fetchone()
+
+                if duplicate is None:
+                    connection.execute("""
+                        INSERT OR IGNORE INTO application_queue (
+                            message_id, application_url, company, position, result_json
+                        ) VALUES (?, ?, ?, ?, ?)
+                    """, (
+                        message["id"],
+                        application_url,
+                        result.get("company"),
+                        result.get("position"),
+                        json.dumps(result, ensure_ascii=False),
+                    ))
+
 
     def mark_failed(self, message_id: str, error: str, retry: bool = True) -> None:
         with self._connect() as connection:
@@ -214,8 +227,9 @@ class JobHunterRepository:
         error: str | None = None,
     ) -> None:
         allowed = {
-            "submitted_confirmed", "needs_intervention", "draft_saved",
-            "in_progress", "uncertain", "failed", "needs_review",
+            "submitted_confirmed", "registered_in_progress",
+            "needs_intervention", "draft_saved", "in_progress",
+            "uncertain", "failed", "needs_review",
         }
         if status not in allowed:
             status = "uncertain"
@@ -242,6 +256,115 @@ class JobHunterRepository:
                 FROM email_queue GROUP BY status
             """).fetchall()
         return {row["status"]: row["total"] for row in rows}
+
+    def enqueue_existing_opportunities(self) -> int:
+        """Move oportunidades já analisadas para a fila, sem duplicar candidaturas."""
+        import unicodedata
+        from urllib.parse import urlsplit
+
+        def normalize(value: Any) -> str:
+            text = unicodedata.normalize("NFKD", str(value or ""))
+            text = "".join(c for c in text if not unicodedata.combining(c))
+            return " ".join(text.casefold().split())
+
+        added = 0
+
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT p.message_id, p.result_json
+                FROM processed_emails p
+                LEFT JOIN application_queue q ON q.message_id = p.message_id
+                WHERE p.is_job_opportunity = 1
+                  AND q.message_id IS NULL
+                ORDER BY p.confidence DESC, p.analyzed_at DESC
+            """).fetchall()
+
+            existing_urls = {
+                row["application_url"]
+                for row in connection.execute("""
+                    SELECT application_url FROM application_queue
+                    WHERE application_url IS NOT NULL
+                """).fetchall()
+            }
+
+            tables = {
+                row["name"]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+
+            previous_applications = set()
+
+            # Não repetir vagas que já possuem execução registrada.
+            for table in ("application_runs", "application_progress"):
+                if table not in tables:
+                    continue
+
+                previous_rows = connection.execute(
+                    f'SELECT company, position FROM "{table}"'
+                ).fetchall()
+
+                for previous in previous_rows:
+                    pair = (
+                        normalize(previous["company"]),
+                        normalize(previous["position"]),
+                    )
+                    if all(pair):
+                        previous_applications.add(pair)
+
+            for row in rows:
+                try:
+                    result = json.loads(row["result_json"])
+                except (TypeError, json.JSONDecodeError):
+                    continue
+
+                if not isinstance(result, dict):
+                    continue
+
+                url = result.get("application_url")
+                if not isinstance(url, str) or not url.strip():
+                    continue
+
+                url = url.strip()
+                parsed = urlsplit(url)
+
+                if parsed.scheme.lower() != "https" or not parsed.hostname:
+                    continue
+
+                company = str(result.get("company") or "").strip()
+                position = str(result.get("position") or "").strip()
+
+                if not company or not position:
+                    continue
+
+                pair = (normalize(company), normalize(position))
+
+                # A vaga G4F já tem histórico próprio: não criar outra inscrição.
+                if pair in previous_applications:
+                    continue
+
+                if url in existing_urls:
+                    continue
+
+                cursor = connection.execute("""
+                    INSERT OR IGNORE INTO application_queue (
+                        message_id, application_url, company, position, result_json
+                    ) VALUES (?, ?, ?, ?, ?)
+                """, (
+                    row["message_id"],
+                    url,
+                    company,
+                    position,
+                    json.dumps(result, ensure_ascii=False),
+                ))
+
+                if cursor.rowcount:
+                    added += 1
+                    existing_urls.add(url)
+
+        return added
+
 
     def list_opportunities(self) -> list[dict[str, Any]]:
         with self._connect() as connection:

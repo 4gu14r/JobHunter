@@ -176,3 +176,35 @@ mas nunca uma etapa obrigatória para todas as vagas.
 
 Manter o desenvolvimento simples, focado na conclusão de uma candidatura
 real por vez, sem criar etapas artificiais ou arquitetura desnecessária.
+
+
+## Autenticação autônoma e retomada de CAPTCHA
+
+- O usuário autorizou cadastro, login e redefinição de senha nos portais
+  de candidatura, usando os dados do perfil.
+- Credenciais devem ser armazenadas no cofre local criptografado
+  `data/security/credential_vault.bin`.
+- Credenciais devem ser fornecidas ao Browser Use como segredos vinculados
+  ao domínio real de autenticação. Não incluir senhas em prompts ou logs.
+- Códigos de verificação por e-mail podem ser localizados pelo Gmail
+  com o escopo OAuth de leitura já existente.
+- CAPTCHA e desafios humanos devem pausar a execução, manter o navegador
+  aberto e retomar a mesma candidatura depois da confirmação do usuário.
+- Não aceitar termos, declarações legais ou consentimentos em nome do usuário.
+- Não interromper por login, cadastro ou OTP por e-mail que possam ser
+  resolvidos autonomamente.
+
+---
+
+## Atualização de planejamento — 14/12/2026
+
+O plano de evolução prioriza execução local e custo recorrente zero:
+- Browser Use, Chromium, Playwright e SQLite locais.
+- Gemini somente na cota gratuita, sem faturamento ou fallback pago.
+- Cofre de credenciais desbloqueado uma vez por execução.
+- Normalização local de nomes e localidades.
+- Classificação de formulários e detecção de vagas encerradas.
+- Ciclo observar, classificar, planejar, executar e verificar.
+- Testes sem candidaturas reais ou duplicadas.
+
+As alterações locais existentes devem ser preservadas. Cadastro, login e recuperação de senha estão autorizados com credenciais próprias. CAPTCHA, OTP, declarações legais e dados factuais desconhecidos exigem intervenção humana.

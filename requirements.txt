@@ -10,13 +10,13 @@ google-api-python-client==2.203.0
 google-auth-httplib2==0.4.4
 google-auth-oauthlib==1.5.0
 google-auth==2.63.3
-google-genai==3.7.0
+google-genai==2.34.0
 googleapis-common-protos==1.76.0
 h11==0.16.0
 httpcore2==2.18.0
 httplib2==0.32.1
 httpx2==2.18.0
-idna==3.21
+idna==3.20
 oauthlib==4.0.1
 opentelemetry-api==1.46.1
 proto-plus==1.29.0
@@ -24,8 +24,8 @@ protobuf==7.36.2
 pyasn1==0.6.5
 pyasn1_modules==0.4.2
 pycparser==3.12
-pydantic==2.14.4
-pydantic_core==2.50.5
+pydantic==2.14.3
+pydantic_core==2.50.4
 pyparsing==3.3.3
 python-dotenv==1.2.4
 requests-oauthlib==2.0.0

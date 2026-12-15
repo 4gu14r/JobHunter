@@ -27,3 +27,17 @@ A fila de candidaturas (`application_queue`) é separada da fila de e-mails. Os 
 Uma execução interrompida durante uma candidatura não é repetida automaticamente: ela passa para `needs_review`, para evitar envio duplicado. A análise de um e-mail concluída não significa que a candidatura foi enviada.
 
 O agente abre o link original e segue a navegação real, sem presumir que LinkedIn será sempre o destino. Perguntas abertas rotineiras devem ser respondidas com base no perfil e currículo, sem inventar fatos. CAPTCHA, autenticação, dados obrigatórios desconhecidos e declarações legais/consentimentos que exijam participação do candidato geram intervenção.
+
+
+## Cadastro, autenticação e CAPTCHA
+
+O agente pode criar contas, entrar em contas já existentes e redefinir
+senhas utilizando o cofre local e os dados autorizados do perfil. Códigos
+de verificação recebidos por e-mail podem ser consultados pelo Gmail em
+modo somente leitura.
+
+CAPTCHA e desafios de verificação humana pausam a candidatura sem fechar
+o Chromium. Após a resolução manual, o agente continua na mesma sessão.
+
+Termos legais, declarações, consentimentos, autenticação por provedor
+externo e dados pessoais desconhecidos continuam exigindo intervenção.

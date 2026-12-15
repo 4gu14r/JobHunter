@@ -143,6 +143,45 @@ def defer_requests(seconds: float) -> None:
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
+def call_with_retry_sync(operation):
+    """Executa uma operação síncrona com retentativa e limitador compartilhado."""
+
+    for attempt in range(MAX_RETRIES + 1):
+        acquire_request_slot_sync()
+
+        try:
+            return operation()
+
+        except Exception as error:
+            current = error
+            status = None
+
+            for _ in range(4):
+                status = getattr(current, "status_code", None)
+
+                if status is None:
+                    response = getattr(current, "response", None)
+                    status = getattr(response, "status_code", None)
+
+                if status in (429, 503):
+                    break
+
+                current = getattr(current, "__cause__", None)
+                if current is None:
+                    break
+
+            if status not in (429, 503):
+                raise
+
+            if attempt >= MAX_RETRIES:
+                raise
+
+            delay = retry_delay(error) if status == 429 else 15.0
+            defer_requests(delay)
+
+    raise RuntimeError("Limite de tentativas do Gemini atingido.")
+
+
 async def _wait_after_rate_limit(error: Exception, attempt: int) -> None:
     delay = retry_delay(error)
     defer_requests(delay)

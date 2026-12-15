@@ -75,7 +75,7 @@ def local_filter_result(reason):
     }
 
 
-def process_pending_applications(repository, limit: int = 1) -> None:
+def process_pending_applications(repository, limit: int = 100) -> None:
     """Apply queued vacancies one at a time; never replay interrupted submissions."""
     from app.browser.browser_use_agent import BrowserUseAgent
 
@@ -133,7 +133,7 @@ def process_pending_applications(repository, limit: int = 1) -> None:
     logging.info("Estado da fila de candidaturas: %s", repository.application_stats())
 
 
-def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled=False, application_limit=1):
+def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled=False, application_limit=100):
     recovered = repository.recover_interrupted()
 
     if recovered:
@@ -251,6 +251,13 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
     logging.info("Estado da fila de e-mails: %s", repository.queue_stats())
 
     if apply_enabled:
+        recovered_opportunities = repository.enqueue_existing_opportunities()
+        if recovered_opportunities:
+            logging.info(
+                "Oportunidades anteriormente analisadas recuperadas: %s",
+                recovered_opportunities,
+            )
+
         process_pending_applications(repository, limit=application_limit)
     else:
         logging.info(
@@ -276,7 +283,7 @@ def main():
     parser.add_argument(
         "--application-limit",
         type=int,
-        default=1,
+        default=100,
         help="Máximo de candidaturas por ciclo (padrão: 1).",
     )
 

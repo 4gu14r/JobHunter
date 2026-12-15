@@ -276,6 +276,37 @@ class GmailConnector:
                 extracted_links.append({"text": "Link encontrado no e-mail", "url": cleaned})
                 known_urls.add(cleaned)
 
+        anchor_links = []
+
+        for html_part in html_parts:
+            pattern = re.compile(
+                r"""<a\b[^>]*\bhref\s*=\s*(['"])(.*?)\1[^>]*>(.*?)</a\s*>""",
+                re.IGNORECASE | re.DOTALL,
+            )
+
+            for match in pattern.finditer(html_part):
+                url = html.unescape(match.group(2)).strip()
+                label = html.unescape(
+                    re.sub(r"<[^>]+>", " ", match.group(3))
+                )
+                label = " ".join(label.split()) or "Link do e-mail"
+
+                if url.lower().startswith("https://"):
+                    anchor_links.append((label, url))
+
+        unique_links = list(dict.fromkeys(anchor_links))
+
+        if unique_links:
+            link_lines = [
+                f"- {label}: {url}"
+                for label, url in unique_links
+            ]
+            body = (
+                body.rstrip()
+                + "\\n\\nLinks extraídos dos botões e âncoras HTML:\\n"
+                + "\\n".join(link_lines)
+            )
+
         return {
             "id": message["id"],
             "thread_id": message.get("threadId"),
