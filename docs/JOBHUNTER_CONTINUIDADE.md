@@ -1,6 +1,6 @@
 # JobHunter — Objetivo, regras e continuidade
 
-**Última atualização:** 06/12/2026  
+**Última atualização:** 15/12/2026  
 **Finalidade:** preservar o objetivo e o ponto exato de continuidade do projeto entre sessões.
 
 ## 1. Objetivo principal
@@ -208,3 +208,27 @@ O plano de evolução prioriza execução local e custo recorrente zero:
 - Testes sem candidaturas reais ou duplicadas.
 
 As alterações locais existentes devem ser preservadas. Cadastro, login e recuperação de senha estão autorizados com credenciais próprias. CAPTCHA, OTP, declarações legais e dados factuais desconhecidos exigem intervenção humana.
+
+
+## Histórico persistente de candidaturas e diagnóstico — 15/12/2026
+
+A tabela `application_queue` mantém o estado atual da candidatura. O histórico de eventos fica separado na tabela `application_logs`, sem sobrescrever tentativas anteriores.
+
+Cada evento registra, quando aplicável:
+- mensagem de origem, empresa e cargo;
+- domínio do link/portal identificado;
+- número da tentativa, etapa e horário;
+- resultado e código padronizado do motivo;
+- resumo/evidência técnica com dados sensíveis removidos;
+- próxima ação recomendada para investigação.
+
+Eventos esperados incluem oportunidade enfileirada, tentativa iniciada, candidatura confirmada/registrada, falha, intervenção humana, duplicidade bloqueada e execução interrompida. Os códigos de motivo permitem agrupar problemas recorrentes, como vaga encerrada, OTP, CAPTCHA, domínio não autorizado, cofre bloqueado, ferramenta de navegador indisponível, erro de automação e indisponibilidade da API.
+
+Comandos para consultar o histórico:
+- `python scripts/process_inbox.py --show-application-logs`
+- `python scripts/process_inbox.py --show-failure-insights`
+- É possível limitar a saída com `--log-limit 50`.
+
+Os logs não devem armazenar senhas, códigos OTP, tokens, cookies, chaves de API, e-mails ou telefones. O relatório completo da execução permanece no campo de estado já existente; a nova tabela grava apenas resumos e evidências sanitizadas.
+
+O aprendizado nesta etapa é diagnóstico e cumulativo: identificar causas repetidas, relacioná-las ao portal/etapa e sugerir a próxima correção. Isso não autoriza o agente a alterar o próprio código, inventar soluções ou repetir automaticamente uma candidatura que falhou. Antes de nova tentativa, deve-se aplicar uma correção verificável e confirmar que a causa anterior foi resolvida. Estados `needs_intervention` e `needs_review` não são devolvidos automaticamente à fila pendente.
