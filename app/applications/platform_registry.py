@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 # fechada anterior a esses documentos.
 KNOWN_PORTALS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("linkedin", ("linkedin.com",)),
+    ("empregare", ("empregare.com",)),
     ("senior", ("portaldetalentos.senior.com.br", "senior.com.br")),
     ("gupy", ("gupy.io",)),
     ("infojobs", ("infojobs.com.br", "infojobs.com")),
@@ -29,7 +30,7 @@ def identify_portal(url: str) -> str:
     if not host:
         return "unknown"
     for name, markers in KNOWN_PORTALS:
-        if any(host == marker or host.endswith("." + marker) or host.endswith(marker) for marker in markers):
+        if any(host == marker or host.endswith("." + marker) for marker in markers):
             return name
     return "unknown"
 
