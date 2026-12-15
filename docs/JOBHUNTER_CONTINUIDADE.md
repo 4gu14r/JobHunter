@@ -320,7 +320,7 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 
 ### Credenciais dos portais
 - `CredentialVault` armazena credenciais em arquivo local criptografado (Fernet/Scrypt), com permissões restritas.
-- `scripts/configure_portal_credentials.py` solicita e-mail e até duas senhas pelo terminal com entrada oculta. As senhas não devem ser enviadas pelo chat, registradas em logs ou commitadas.
+- `scripts/configure_portal_credentials.py` reutiliza o e-mail já salvo no perfil e solicita até duas senhas pelo terminal com entrada oculta. Só pergunta o e-mail se estiver ausente no perfil. As senhas não devem ser enviadas pelo chat, registradas em logs ou commitadas.
 - Comando após atualizar o projeto: `python scripts/configure_portal_credentials.py`.
 - Para o timer systemd funcionar sem terminal, o script grava a senha-mestra em `data/security/vault_master.key` com permissões `0600` e adiciona apenas o caminho ao `.env`. Isso permite execução autônoma pelo mesmo usuário WSL; quem controla essa conta local também pode ler a chave. O diretório `data/` e `.env` estão ignorados pelo Git.
 - O executor tenta no máximo a credencial salva do portal e as duas senhas candidatas configuradas, sem repetir combinações; se necessário, faz uma única recuperação de senha. Senha aceita é salva no cofre por domínio.
