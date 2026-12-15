@@ -86,7 +86,7 @@ def classify_position_seniority(position: str) -> str:
     if any(re.search(pattern, title) for pattern in senior_patterns):
         return "senior"
 
-    if re.search(r"\b(pleno|mid[- ]level|mid level|intermediate)\b", title):
+    if re.search(r"\b(pleno|mid[- ]level|mid level|middle|intermediate)\b", title):
         return "pleno"
     if re.search(r"\b(junior|jr\.?)\b", title):
         return "junior"
@@ -122,7 +122,7 @@ def normalize_fit_assessment(
         decision = "review"
 
     seniority = _normalize_text(str(raw.get("seniority") or title_seniority or "unknown"))
-    if seniority in {"mid", "mid-level", "mid level", "intermediate"}:
+    if seniority in {"mid", "mid-level", "mid level", "middle", "intermediate"}:
         seniority = "pleno"
     if seniority in {
         "senior", "sr", "sr.", "lead", "tech lead", "team lead", "staff",

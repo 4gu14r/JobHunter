@@ -1,7 +1,11 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-from app.ai.gemini_rate_limiter import call_with_retry_sync
+from app.ai.gemini_rate_limiter import (
+    call_with_retry_sync,
+    is_retryable_error,
+    retry_delay,
+)
 
 
 class HttpError(Exception):
@@ -50,6 +54,30 @@ class GeminiRateLimiterTests(TestCase):
         self.assertEqual(result, "ok")
         self.assertEqual(acquire.call_count, 2)
         defer.assert_called_once()
+
+    def test_503_is_detected_from_google_sdk_error_text(self):
+        error = RuntimeError("503 UNAVAILABLE. This model is currently experiencing high demand.")
+        self.assertTrue(is_retryable_error(error))
+        self.assertEqual(retry_delay(error, 0), 15.0)
+        self.assertEqual(retry_delay(error, 1), 30.0)
+        self.assertEqual(retry_delay(error, 2), 60.0)
+
+    @patch("app.ai.gemini_rate_limiter.defer_requests")
+    @patch("app.ai.gemini_rate_limiter.acquire_request_slot_sync")
+    def test_text_only_503_uses_shared_backoff(
+        self, acquire, defer
+    ):
+        attempts = {"count": 0}
+
+        def operation():
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise RuntimeError("503 UNAVAILABLE")
+            return "ok"
+
+        self.assertEqual(call_with_retry_sync(operation), "ok")
+        self.assertEqual(acquire.call_count, 2)
+        defer.assert_called_once_with(15.0)
 
     @patch("app.ai.gemini_rate_limiter.acquire_request_slot_sync")
     def test_non_retryable_error_is_not_retried(self, acquire):

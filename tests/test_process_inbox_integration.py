@@ -22,13 +22,20 @@ analyzer_module = types.ModuleType("app.ai.vacancy_analyzer")
 analyzer_module.VacancyAnalyzer = object
 sys.modules.setdefault("app.ai.vacancy_analyzer", analyzer_module)
 
-local_filter_module = types.ModuleType("app.ai.local_filter")
-local_filter_module.classify_email = lambda **kwargs: None
+import app.ai.local_filter as local_filter_module
 sys.modules.setdefault("app.ai.local_filter", local_filter_module)
 
 links_module = types.ModuleType("app.email.links")
-links_module.choose_application_url = lambda gemini_url, links, body: gemini_url
+links_module.choose_application_url = lambda gemini_url, links, body: (
+    gemini_url or next((item.get("url") for item in (links or []) if item.get("url")), None)
+)
 sys.modules.setdefault("app.email.links", links_module)
+
+gemini_module = types.ModuleType("app.ai.gemini")
+class GeminiTemporaryError(RuntimeError):
+    pass
+gemini_module.GeminiTemporaryError = GeminiTemporaryError
+sys.modules.setdefault("app.ai.gemini", gemini_module)
 
 routing_module = types.ModuleType("app.applications.routing")
 routing_module.decide_application = lambda *args, **kwargs: {"action": "apply"}
@@ -148,6 +155,103 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
             self.assertEqual(stats["emails_analyzed"], 1)
             self.assertEqual(stats["opportunities_identified"], 1)
             self.assertEqual(stats["fit_apply"], 1)
+
+    def test_professional_invitation_is_trashed_without_becoming_a_vacancy(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repository = JobHunterRepository(
+                Path(temp_dir) / "professional-notification.sqlite3"
+            )
+            gmail = FakeGmail()
+            gmail.message["subject"] = "ENC: You have 1 new invitation"
+            analyzer = FakeAnalyzer()
+
+            process_cycle(
+                gmail,
+                analyzer,
+                repository,
+                query="from:linkedin",
+                max_results=10,
+            )
+
+            self.assertEqual(analyzer.requests, [])
+            self.assertEqual(gmail.trash_calls, ["gmail-integration-1"])
+            with repository._connect() as connection:
+                saved = connection.execute(
+                    "SELECT is_job_opportunity, email_category, trash_status "
+                    "FROM processed_emails WHERE message_id = 'gmail-integration-1'"
+                ).fetchone()
+            self.assertEqual(saved["is_job_opportunity"], 0)
+            self.assertEqual(saved["email_category"], "professional_notification")
+            self.assertEqual(saved["trash_status"], "trashed")
+            self.assertEqual(repository.application_stats(), {})
+
+    def test_specific_single_job_alert_overrides_newsletter_false_negative(self):
+        from scripts.process_inbox import apply_specific_job_alert_hint
+
+        result = {
+            "is_job_opportunity": False,
+            "confidence": 20,
+            "summary": "Newsletter genérica.",
+        }
+        message = {
+            "sender": "LinkedIn Job Alerts",
+            "body": "Confira a oportunidade: https://jobs.example.com/intelex",
+            "links": [{"url": "https://jobs.example.com/intelex"}],
+        }
+
+        with patch(
+            "scripts.process_inbox.detect_specific_job_alert",
+            return_value={"company": "Intelex Technologies ULC", "position": "Software Developer"},
+        ):
+            repaired = apply_specific_job_alert_hint(
+                result,
+                "ENC: Software Developer at Intelex Technologies ULC",
+                message,
+                {"skills": ["Python"]},
+            )
+
+        self.assertTrue(repaired["is_job_opportunity"])
+        self.assertEqual(repaired["email_category"], "job_opportunity")
+        self.assertEqual(repaired["company"], "Intelex Technologies ULC")
+        self.assertEqual(repaired["position"], "Software Developer")
+        self.assertEqual(repaired["application_url"], "https://jobs.example.com/intelex")
+        self.assertEqual(repaired["fit_assessment"]["decision"], "review")
+
+    def test_exhausted_gemini_503_is_not_retried_again_by_outer_worker(self):
+        from app.ai.gemini import GeminiTemporaryError
+
+        class UnavailableAnalyzer:
+            def __init__(self):
+                self.calls = 0
+
+            def analyze_email(self, **kwargs):
+                self.calls += 1
+                raise GeminiTemporaryError("503 UNAVAILABLE after shared retries")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repository = JobHunterRepository(
+                Path(temp_dir) / "gemini-unavailable.sqlite3"
+            )
+            gmail = FakeGmail()
+            analyzer = UnavailableAnalyzer()
+
+            process_cycle(
+                gmail,
+                analyzer,
+                repository,
+                query="from:jobs@example.com",
+                max_results=10,
+            )
+
+            self.assertEqual(analyzer.calls, 1)
+            self.assertEqual(repository.queue_stats(), {"failed": 1})
+            with repository._connect() as connection:
+                row = connection.execute(
+                    "SELECT attempts, last_error FROM email_queue "
+                    "WHERE message_id = 'gmail-integration-1'"
+                ).fetchone()
+            self.assertEqual(row["attempts"], 1)
+            self.assertIn("503 UNAVAILABLE", row["last_error"])
 
     def test_locally_filtered_email_is_saved_and_preserved_in_inbox(self):
         with tempfile.TemporaryDirectory() as temp_dir:

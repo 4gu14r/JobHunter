@@ -6,6 +6,13 @@ from pathlib import Path
 from dotenv import load_dotenv
 from google import genai
 
+from app.ai.gemini_rate_limiter import call_with_retry_sync, is_retryable_error
+
+
+class GeminiTemporaryError(RuntimeError):
+    """Temporary Gemini 429/503 after the shared limiter exhausted its retries."""
+
+
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 load_dotenv(BASE_DIR / ".env")
@@ -30,12 +37,19 @@ class GeminiClient:
         if not prompt.strip():
             raise ValueError("O prompt não pode estar vazio.")
 
-        from app.ai.gemini_rate_limiter import acquire_request_slot_sync
-        acquire_request_slot_sync()
-        response = self.client.models.generate_content(
-            model=self.model,
-            contents=prompt,
-        )
+        try:
+            response = call_with_retry_sync(
+                lambda: self.client.models.generate_content(
+                    model=self.model,
+                    contents=prompt,
+                )
+            )
+        except Exception as error:
+            if is_retryable_error(error):
+                raise GeminiTemporaryError(
+                    f"Gemini temporariamente indisponível após as retentativas controladas: {error}"
+                ) from error
+            raise
 
         if not response.text:
             raise RuntimeError("O Gemini retornou uma resposta vazia.")

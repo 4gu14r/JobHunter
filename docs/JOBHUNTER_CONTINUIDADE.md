@@ -245,17 +245,34 @@ O histórico detalhado começa na primeira execução com esta versão. Tentativ
 O aprendizado nesta etapa é diagnóstico e cumulativo: identificar causas repetidas, relacioná-las ao portal/etapa e sugerir a próxima correção. Isso não autoriza o agente a alterar o próprio código, inventar soluções ou repetir automaticamente uma candidatura que falhou. Antes de nova tentativa, deve-se aplicar uma correção verificável e confirmar que a causa anterior foi resolvida. Estados `needs_intervention` e `needs_review` não são devolvidos automaticamente à fila pendente.
 
 
-## Limpeza automática de e-mails analisados — 15/12/2026
+## Limpeza automática e classificação de e-mails — 15/12/2026
 
-Após o Gemini analisar uma mensagem e persistir o resultado no SQLite, o JobHunter só pode mover para a Lixeira mensagens classificadas como oportunidades reais de emprego. A exclusão nunca é permanente. Mensagens sem vaga — promoções, passagens aéreas, newsletters e mensagens pessoais — devem permanecer fora da Lixeira.
+O estado "é uma vaga?" é independente da classificação de destino do e-mail. O SQLite mantém `is_job_opportunity` para a oportunidade e `email_category` para o tipo de mensagem:
 
-- A mensagem só é movida depois de `repository.complete(...)` concluir a gravação.
-- Se a análise ou a gravação falhar, o e-mail permanece na caixa de entrada.
-- Se a chamada de Lixeira falhar, a análise permanece concluída no SQLite e o erro é registrado; a falha de limpeza não reverte nem reexecuta a análise.
-- Mensagens descartadas pelo filtro local são persistidas, mas permanecem na Caixa de Entrada; o filtro local não autoriza mover e-mails não relacionados ao trabalho para a Lixeira.
-- O comando de reconciliação restaura à Caixa de Entrada mensagens históricas sem vaga que tenham sido movidas para a Lixeira pelo comportamento anterior.
-- O OAuth passa de `gmail.readonly` para `gmail.modify`; na próxima conexão será necessário consentir novamente. O token anterior não é apagado antes da nova autorização.
-- A Lixeira do Gmail permite recuperação durante o prazo normal do serviço. Não usar exclusão permanente.
+- `job_opportunity`: contém uma vaga específica, com empresa/cargo identificáveis. Alertas do LinkedIn em formato de newsletter também entram aqui quando anunciam uma oportunidade individual.
+- `professional_notification`: convite ou notificação profissional clara, sem representar uma vaga. Pode ir para a Lixeira sem criar oportunidade nem candidatura.
+- `unrelated`: promoção, viagem, compra, marketing ou mensagem pessoal. Deve permanecer fora da Lixeira.
+- `unknown`: classificação insuficiente; preservar na Caixa de Entrada.
+
+Somente `job_opportunity` e `professional_notification` são elegíveis à Lixeira. A exclusão nunca é permanente.
+
+- A mensagem só é movida depois de `repository.complete(...)` concluir a gravação, ou depois de a categoria profissional ser persistida separadamente.
+- Promoções de passagens, newsletters genéricas sem conteúdo profissional claro e mensagens pessoais não são movidas.
+- Alertas de vaga com cargo individual no assunto, inclusive encaminhamentos com prefixo `ENC:`, são reconhecidos antes de aceitar uma classificação genérica de newsletter do Gemini.
+- Convites do tipo "You have 1 new invitation" são salvos como `professional_notification`, com `is_job_opportunity = 0`; nunca entram na fila de candidatura.
+- O comando `--repair-processed-email-trash` move somente vagas e notificações profissionais explicitamente classificadas. Mensagens sem vaga antigas continuam elegíveis à restauração somente quando não forem notificações profissionais.
+- O comando `--repair-professional-email-triage` reanalisa apenas alertas específicos previamente descartados e falhas temporárias 429/503 cujo assunto identifica uma vaga. Não reconsulta nem reanalisa toda a Caixa de Entrada.
+- Falha na Lixeira mantém o estado pendente, sem reexecutar a análise. Falha de análise não move a mensagem.
+- O OAuth usa `gmail.modify`; a Lixeira do Gmail permite recuperação durante o prazo normal do serviço. Nunca usar exclusão permanente.
+
+## Controle de requisições Gemini — 15/12/2026
+
+- O limitador global já existente é compartilhado entre processos e mantém intervalo mínimo de 7,5 segundos entre requisições, com estado/lock em `data/rate_limits/`.
+- O worker também mantém seu intervalo local de 5 segundos; o limitador global prevalece quando exige espera maior.
+- `GeminiClient.generate_text` agora usa `call_with_retry_sync`, em vez de apenas reservar um horário e fazer uma única chamada. Assim, a triagem também usa o limitador e as retentativas que já existiam para os demais clientes.
+- HTTP 429 respeita o tempo de espera informado pelo provedor; HTTP 503 usa backoff progressivo de 15, 30 e 60 segundos. O mecanismo faz no máximo 3 retentativas internas (4 chamadas no total), todas passando novamente pelo limitador global.
+- Quando as retentativas controladas se esgotam, o worker marca a mensagem como falha temporária e não inicia outro ciclo de 5 tentativas, evitando rajadas duplicadas.
+- A recuperação direcionada seleciona somente mensagens com assunto reconhecível como vaga. Promoções e mensagens pessoais que também tenham tido uma falha de API não são reabertas por esse comando.
 
 ## Proteção contra duplicidade entre executores — 15/12/2026
 
