@@ -247,12 +247,13 @@ O aprendizado nesta etapa é diagnóstico e cumulativo: identificar causas repet
 
 ## Limpeza automática de e-mails analisados — 15/12/2026
 
-Após o Gemini analisar uma mensagem e o resultado ser persistido no SQLite, o JobHunter pode movê-la para a Lixeira do Gmail. A exclusão nunca é permanente.
+Após o Gemini analisar uma mensagem e persistir o resultado no SQLite, o JobHunter só pode mover para a Lixeira mensagens classificadas como oportunidades reais de emprego. A exclusão nunca é permanente. Mensagens sem vaga — promoções, passagens aéreas, newsletters e mensagens pessoais — devem permanecer fora da Lixeira.
 
 - A mensagem só é movida depois de `repository.complete(...)` concluir a gravação.
 - Se a análise ou a gravação falhar, o e-mail permanece na caixa de entrada.
 - Se a chamada de Lixeira falhar, a análise permanece concluída no SQLite e o erro é registrado; a falha de limpeza não reverte nem reexecuta a análise.
-- Mensagens descartadas pelo filtro local também são persistidas e movidas para a Lixeira; falhas ficam pendentes para nova tentativa.
+- Mensagens descartadas pelo filtro local são persistidas, mas permanecem na Caixa de Entrada; o filtro local não autoriza mover e-mails não relacionados ao trabalho para a Lixeira.
+- O comando de reconciliação restaura à Caixa de Entrada mensagens históricas sem vaga que tenham sido movidas para a Lixeira pelo comportamento anterior.
 - O OAuth passa de `gmail.readonly` para `gmail.modify`; na próxima conexão será necessário consentir novamente. O token anterior não é apagado antes da nova autorização.
 - A Lixeira do Gmail permite recuperação durante o prazo normal do serviço. Não usar exclusão permanente.
 
@@ -434,7 +435,7 @@ A partir desta data, o repositório adota um fluxo Gitflow simplificado:
 - O resultado deve estar persistido em SQLite antes de chamar `trash_message`.
 - `trash_status` só pode virar `trashed` depois que a API/consulta do Gmail confirmar a etiqueta real `TRASH`; sucesso presumido ou resposta local nunca basta.
 - A migração não pode presumir que mensagens antigas foram movidas. Registros históricos sem confirmação ficam pendentes até a reconciliação com o Gmail.
-- `python scripts/process_inbox.py --repair-processed-email-trash` confere todas as mensagens persistidas, move para a Lixeira as que ainda não têm a etiqueta `TRASH`, e mantém falhas pendentes. Não usa Gemini, não reanalisa e não abre candidaturas.
+- `python scripts/process_inbox.py --repair-processed-email-trash` confere somente as mensagens classificadas como oportunidades, move as que ainda não têm a etiqueta `TRASH` e restaura à Caixa de Entrada mensagens sem vaga que a versão anterior tenha movido. Mantém falhas pendentes. Não usa Gemini, não reanalisa e não abre candidaturas.
 - `python scripts/process_inbox.py --show-summary` distingue e-mails confirmados na Lixeira e pendentes.
 - `python scripts/process_inbox.py --show-opportunities` lista vagas distintas com decisão, senioridade, pontuação, confiança, motivos e link, permitindo auditar os casos em revisão.
 - A trilha de filtro local também precisa mover a mensagem para a Lixeira depois da persistência; nunca descartar antes de salvar.
@@ -451,3 +452,12 @@ A partir desta data, o repositório adota um fluxo Gitflow simplificado:
 - Mesmo que o timer/serviço local ainda passe `--apply`, nenhuma candidatura será aberta ou enviada.
 - Só reabilitar a execução depois de implementar e testar separadamente navegação/ATS e preenchimento/confirmação.
 
+
+
+## Correção de escopo da Lixeira — 15/12/2026
+
+- A limpeza da Lixeira é exclusiva para e-mails classificados como oportunidades reais de emprego (`is_job_opportunity = 1`), independentemente de a vaga ser aprovada, rejeitada ou ficar em revisão na triagem de perfil.
+- Promoções, newsletters, mensagens pessoais, compras, autenticação e demais mensagens sem vaga devem permanecer fora da Lixeira.
+- `trash_status = 'not_required'` representa mensagens que não podem ser movidas para a Lixeira. A fila de novas tentativas inclui somente oportunidades.
+- `--repair-processed-email-trash` confere oportunidades e restaura à Caixa de Entrada mensagens não relacionadas a vagas que a versão anterior tenha movido para a Lixeira. A restauração só é concluída após confirmar no Gmail a etiqueta `INBOX` e a ausência de `TRASH`.
+- Mensagens não identificadas como oportunidades são preservadas por segurança; não são descartadas apenas por terem sido filtradas localmente ou classificadas como não-vaga.
