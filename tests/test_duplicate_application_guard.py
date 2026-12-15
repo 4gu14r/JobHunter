@@ -72,6 +72,49 @@ class DuplicateApplicationExecutionGuardTests(unittest.TestCase):
         self.assertEqual(events[0]["event_type"], "skipped")
         self.assertEqual(events[0]["status"], "needs_review")
 
+    def test_approved_vacancy_stays_pending_while_portal_phases_are_disabled(self):
+        url = "https://jobs.example.com/opening/approved"
+        with self.repository._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO application_queue (
+                    message_id, application_url, company, position, result_json, status, attempts
+                ) VALUES (?, ?, ?, ?, ?, 'pending', 0)
+                """,
+                (
+                    "approved-stage5",
+                    url,
+                    "Empresa",
+                    "Desenvolvedor Pleno",
+                    json.dumps({
+                        "company": "Empresa",
+                        "position": "Desenvolvedor Pleno",
+                        "application_url": url,
+                        "fit_assessment": {
+                            "decision": "apply",
+                            "match_score": 90,
+                            "confidence": 0.9,
+                            "seniority": "pleno",
+                        },
+                    }),
+                ),
+            )
+
+        with patch(
+            "app.browser.browser_use_agent.BrowserUseAgent",
+            side_effect=AssertionError("Browser must stay disabled during stage 5"),
+        ):
+            process_pending_applications(self.repository, limit=1)
+
+        with self.repository._connect() as connection:
+            row = connection.execute(
+                "SELECT status, attempts FROM application_queue WHERE message_id = ?",
+                ("approved-stage5",),
+            ).fetchone()
+
+        self.assertEqual(row["status"], "pending")
+        self.assertEqual(row["attempts"], 0)
+
     def test_failed_prior_copy_blocks_automatic_duplicate_retry(self):
         url = "https://jobs.example.com/opening/42"
         self._insert_application("email-failed", "failed", url)
