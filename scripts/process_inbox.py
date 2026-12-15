@@ -178,7 +178,12 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
             )
             continue
 
-        repository.mark_processing(message_id)
+        if not repository.mark_processing(message_id):
+            logging.info(
+                "Mensagem %s já foi assumida por outro worker; ignorando.",
+                message_id,
+            )
+            continue
 
         logging.info("Processando: %s (tentativa %s)", subject, attempt)
 
