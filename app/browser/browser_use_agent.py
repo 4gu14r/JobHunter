@@ -885,6 +885,7 @@ Depois informe:
 CAPTCHA_DETECTED: YES ou NO
 CREDENTIALS_ACTION: SAVE, KEEP ou NONE
 CREDENTIALS_PASSWORD_SOURCE: candidate_1, candidate_2 ou generated (se SAVE)
+CREDENTIALS_EMAIL_SOURCE: email_1, email_2, email_3 ou email_4 (se SAVE)
 CURRENT_URL: URL atual exata
 PAGE_TITLE: título visível da página
 CURRENT_STAGE: etapa atual do formulário/autenticação
