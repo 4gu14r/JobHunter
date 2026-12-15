@@ -125,20 +125,38 @@ class JobHunterRepository:
                 row["name"]
                 for row in connection.execute("PRAGMA table_info(processed_emails)").fetchall()
             }
-            if "trash_status" not in processed_columns:
+            new_trash_column = "trash_status" not in processed_columns
+            if new_trash_column:
                 connection.execute("""
                     ALTER TABLE processed_emails
-                    ADD COLUMN trash_status TEXT NOT NULL DEFAULT 'pending'
+                    ADD COLUMN trash_status TEXT NOT NULL DEFAULT 'trashed'
                 """)
-            else:
-                # Older analyzed rows may include locally filtered messages that
-                # were persisted but skipped before Gmail's trash call. Retry all
-                # old records; Gmail's trash operation is safe to repeat.
+
+            # Before this migration, Gemini-analyzed messages were trashed after
+            # persistence. The known missed path is the local filter, whose
+            # summary is stored in result_json. Retry only those older messages.
+            legacy_state = "trashed" if new_trash_column else "not_applicable"
+            legacy_rows = connection.execute("""
+                SELECT message_id, result_json
+                FROM processed_emails
+                WHERE trash_status = ?
+            """, (legacy_state,)).fetchall()
+            for row in legacy_rows:
+                try:
+                    result = json.loads(row["result_json"])
+                except (TypeError, json.JSONDecodeError):
+                    result = {}
+                summary = str(result.get("summary") or "")
+                status = (
+                    "pending"
+                    if summary.startswith("Descartado pelo filtro local:")
+                    else "trashed"
+                )
                 connection.execute("""
                     UPDATE processed_emails
-                    SET trash_status = 'pending'
-                    WHERE trash_status = 'not_applicable'
-                """)
+                    SET trash_status = ?
+                    WHERE message_id = ?
+                """, (status, row["message_id"]))
 
     def enqueue(self, messages: list[dict[str, Any]]) -> int:
         """Queue Gmail message metadata, accepting both legacy and snake_case keys."""
