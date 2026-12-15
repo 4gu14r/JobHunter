@@ -148,6 +148,23 @@ class GmailConnector:
             .execute()
         )
 
+    def restore_message_to_inbox(self, message_id: str) -> dict[str, Any]:
+        """Remove TRASH and restores a message to the Inbox."""
+        if not message_id or not str(message_id).strip():
+            raise ValueError("message_id é obrigatório.")
+
+        return (
+            self._get_service()
+            .users()
+            .messages()
+            .modify(
+                userId="me",
+                id=message_id,
+                body={"addLabelIds": ["INBOX"], "removeLabelIds": ["TRASH"]},
+            )
+            .execute()
+        )
+
     def get_message_labels(self, message_id: str) -> set[str]:
         """Consulta as etiquetas atuais da mensagem diretamente no Gmail."""
         if not message_id or not str(message_id).strip():
