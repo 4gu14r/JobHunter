@@ -179,6 +179,13 @@ Formato:
                 reason="Ação fora da lista permitida; aplicado modo seguro.",
             )
 
+        if plan.action == "open_original_url" and plan.max_navigation_hops < 1:
+            return self._fallback(
+                stage=stage,
+                original_url=original_url,
+                reason="O plano não reservou nenhuma navegação para abrir o link original.",
+            )
+
         if plan.action in ("stop_closed", "stop_for_human"):
             if not plan.evidence or plan.evidence.casefold() not in safe_observation.casefold():
                 return self._fallback(

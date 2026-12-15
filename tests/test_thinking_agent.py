@@ -109,6 +109,38 @@ class ThinkingAgentTests(unittest.TestCase):
         self.assertIn("selector_not_found", prompt)
         self.assertIn("jobs.example.com", prompt)
 
+    def test_gemini_error_uses_safe_stage_fallback(self):
+        self.gemini.generate_text.side_effect = RuntimeError("quota unavailable")
+
+        plan = self.agent.plan_next_step(
+            original_url=self.url,
+            vacancy=self.vacancy,
+            stage="after_portal_discovery",
+            observation="O portal ainda mostra a mesma vaga.",
+        )
+
+        self.assertEqual(plan.action, "stop_uncertain")
+        self.assertEqual(plan.original_url, self.url)
+        self.assertIn("modo seguro", plan.reason)
+
+    def test_discovery_plan_must_allow_at_least_one_navigation(self):
+        self.gemini.generate_text.return_value = (
+            '{"stage":"portal_discovery","action":"open_original_url",'
+            '"original_url":"https://jobs.example.com/vaga/123",'
+            '"reason":"Abrir a oportunidade.","evidence":"",'
+            '"max_navigation_hops":0}'
+        )
+
+        plan = self.agent.plan_next_step(
+            original_url=self.url,
+            vacancy=self.vacancy,
+            stage="portal_discovery",
+            observation="Nenhuma página aberta.",
+        )
+
+        self.assertEqual(plan.action, "open_original_url")
+        self.assertEqual(plan.max_navigation_hops, 6)
+
     def test_invalid_action_is_rejected_by_schema(self):
         with self.assertRaises(ValidationError):
             ThinkingPlan.model_validate({
