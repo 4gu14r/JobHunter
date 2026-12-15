@@ -138,14 +138,24 @@ Portais mencionados/identificados no classificador do projeto incluem LinkedIn, 
 
 ## 9. Próximos passos — continuar daqui
 
-Não reiniciar o trabalho do zero. Não criar nova candidatura G4F. Prosseguir nesta ordem simples:
+Não reiniciar o trabalho do zero. Não criar nova candidatura G4F.
 
-1. Verificar o estado atual do repositório (`git status`, `git log`) e confirmar quais alterações do pacote foram instaladas.
-2. Ajustar permanentemente no `scripts/apply_g4f.py` o resultado do Senior: reconhecer a presença da vaga na aba `Candidatou-se` com data atual e status `Em andamento` como **candidatura registrada**, diferente de “processo seletivo concluído”. Não classificar somente pelo clique.
-3. Testar o reconhecimento com dados/snapshot de texto, sem enviar novamente G4F.
-4. Considerar o piloto Senior registrado e não duplicar a candidatura.
-5. Depois implementar o próximo fluxo real de ponta a ponta: Gmail → extrair link do alerta → abrir LinkedIn → validar vaga → seguir para portal de destino → adaptar candidatura → verificar resultado → gravar SQLite.
-6. Manter simples. Implementar somente o necessário para testar uma vaga real do e-mail até o registro da candidatura.
+### Já implementado no repositório
+
+1. `app/applications/portal_status.py` distingue candidatura registrada como `Em andamento` de processo seletivo concluído como `Concluída`.
+2. `scripts/apply_g4f.py` consulta a aba `Candidatou-se` e grava o estado verdadeiro; também impede abrir uma nova candidatura quando o histórico local já mostra a G4F registrada.
+3. `tests/test_portal_and_linkedin.py` cobre o cartão do Senior, a data e a diferença entre registro e conclusão.
+4. O adaptador de navegação geral já faz parte do fluxo `process_inbox.py --apply`; não presumir que toda vaga passe pelo LinkedIn.
+
+### Próxima validação operacional
+
+1. Sincronizar `develop` no WSL e executar `python -m unittest discover -s tests -v`.
+2. Validar o ciclo real Stagehand → Chromium → CDP → Browser Use no WSL, usando perfil temporário e sem abrir uma vaga ou enviar candidatura.
+3. Consultar histórico e fila do SQLite para identificar a próxima candidatura pendente segura.
+4. Executar uma candidatura por vez com `--apply --application-limit 1`, sem repetir G4F e sem reexecutar estados `needs_review`, `needs_intervention` ou `uncertain`.
+5. Confirmar o resultado no portal e no SQLite antes de ampliar a execução.
+
+O objetivo seguinte é comprovar uma candidatura real ponta a ponta a partir do e-mail, não adicionar novas camadas de arquitetura.
 
 ## 10. Como retomar em uma nova sessão
 
@@ -247,6 +257,15 @@ Após o Gemini analisar uma mensagem e o resultado ser persistido no SQLite, o J
 - O OAuth passa de `gmail.readonly` para `gmail.modify`; na próxima conexão será necessário consentir novamente. O token anterior não é apagado antes da nova autorização.
 - A Lixeira do Gmail permite recuperação durante o prazo normal do serviço. Não usar exclusão permanente.
 
+## Proteção contra duplicidade entre executores — 15/12/2026
+
+O Senior piloto legado grava o resultado em `application_runs`, enquanto o fluxo Gmail → Browser Use mantém o estado em `application_queue`. Esses históricos precisam ser consultados em conjunto:
+
+- Ao concluir a análise de um novo e-mail, a URL canônica é comparada com registros existentes em `application_runs` e `application_progress`, quando essas tabelas possuem os campos necessários.
+- Antes de iniciar uma linha pendente, o worker também consulta esses históricos legados. Uma vaga já registrada por outro executor é bloqueada, mesmo que a linha central tenha sido criada antes da correção.
+- O bloqueio registra o motivo no histórico de eventos e não aciona o navegador.
+- O objetivo é impedir uma segunda inscrição para a candidatura G4F já registrada no Senior e proteger outros portais integrados anteriormente por executores próprios.
+
 ## Requisitos aprovados para a próxima evolução integrada
 
 Estes itens fazem parte do escopo desejado, mas não devem ser considerados implementados apenas por estarem documentados:
@@ -313,7 +332,7 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 - O Stagehand usa Gemini via chave já existente (GOOGLE_API_KEY ou GEMINI_API_KEY), com modelo configurável por JOBHUNTER_STAGEHAND_MODEL (padrão google/gemini-3.8-flash). O Pensador continua usando Gemini pelo ThinkingAgent e recebe o inventário estruturado junto ao relatório do Browser Use.
 - Stagehand 4.x exige websockets 16.x, incompatível com o pin websockets 15.0.1 usado pelo Browser Use 1.0.9. Por isso, Stagehand roda em ambiente isolado .venv-stagehand; nunca instalar seus requisitos no .venv principal.
 - A inspeção é consultiva: se Stagehand falhar, o Browser Use continua com a observação própria e o Pensador não deve tratar a falha de inspeção como intervenção humana.
-- A integração precisa ser validada no WSL com a versão instalada do Stagehand, Browser Use 1.0.9, Chromium e o perfil persistente antes de mesclar. O teste unitário não substitui essa validação real.
+- A integração persistente foi mesclada na `develop` pela PR #15 e passou no CI (112 testes). A execução real ainda precisa ser validada no WSL com Stagehand, Browser Use 1.0.9 e Chromium antes de habilitar candidaturas pelo fluxo geral. O teste unitário não substitui essa validação real.
 - Instalação isolada: python scripts/setup_stagehand.py. O pacote stagehand==4.5.0 está fixado em requirements-stagehand.txt; o ambiente principal permanece inalterado. Sem o ambiente isolado, Browser Use mantém o fallback Chromium próprio.
 
 ### Pensador + Browser Use
