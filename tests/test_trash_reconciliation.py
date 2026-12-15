@@ -17,6 +17,7 @@ class FakeGmail:
     def __init__(self, labels: dict[str, set[str]]):
         self.labels = labels
         self.trash_calls: list[str] = []
+        self.restore_calls: list[str] = []
 
     def get_message_labels(self, message_id: str) -> set[str]:
         return set(self.labels[message_id])
@@ -25,6 +26,11 @@ class FakeGmail:
         self.trash_calls.append(message_id)
         self.labels[message_id] = {"TRASH"}
         return {"id": message_id, "labelIds": ["TRASH"]}
+
+    def restore_message_to_inbox(self, message_id: str) -> dict:
+        self.restore_calls.append(message_id)
+        self.labels[message_id] = {"INBOX"}
+        return {"id": message_id, "labelIds": ["INBOX"]}
 
 
 class TrashReconciliationTests(unittest.TestCase):
@@ -36,6 +42,7 @@ class TrashReconciliationTests(unittest.TestCase):
         repository: JobHunterRepository,
         message_id: str,
         subject: str,
+        is_job_opportunity: bool = False,
     ) -> None:
         repository.complete(
             {
@@ -46,9 +53,12 @@ class TrashReconciliationTests(unittest.TestCase):
                 "date": "Tue, 15 Dec 2026 10:00:00 -0300",
             },
             {
-                "is_job_opportunity": False,
+                "is_job_opportunity": is_job_opportunity,
                 "confidence": 100,
                 "summary": "Mensagem processada para teste.",
+                "application_url": (
+                    "https://jobs.example.com/vaga/1" if is_job_opportunity else None
+                ),
             },
         )
 
@@ -98,38 +108,58 @@ class TrashReconciliationTests(unittest.TestCase):
 
             self.assertEqual(
                 [(row["message_id"], row["trash_status"]) for row in rows],
-                [("old-filter", "pending"), ("old-gemini", "pending")],
+                [("old-filter", "not_required"), ("old-gemini", "pending")],
             )
 
-    def test_repair_moves_non_trashed_messages_and_confirms_existing_trash(self):
+    def test_repair_trashes_only_vacancies_and_restores_non_vacancies(self):
         with tempfile.TemporaryDirectory() as directory:
             repository = self._repository(directory)
-            self._add_processed_email(repository, "inbox-1", "Alerta ainda na caixa")
-            self._add_processed_email(repository, "trash-1", "Alerta já na lixeira")
+            self._add_processed_email(
+                repository, "job-inbox", "Alerta de vaga", is_job_opportunity=True
+            )
+            self._add_processed_email(
+                repository, "job-trash", "Outra vaga", is_job_opportunity=True
+            )
+            self._add_processed_email(repository, "promo-trash", "Promoção de passagens")
+            self._add_processed_email(repository, "newsletter-inbox", "Newsletter")
+            repository.mark_email_trashed("promo-trash")
+
             gmail = FakeGmail({
-                "inbox-1": {"INBOX"},
-                "trash-1": {"TRASH"},
+                "job-inbox": {"INBOX"},
+                "job-trash": {"TRASH"},
+                "promo-trash": {"TRASH"},
+                "newsletter-inbox": {"INBOX"},
             })
 
             totals = repair_processed_email_trash(gmail, repository)
 
             self.assertEqual(
                 totals,
-                {"already_in_trash": 1, "moved_to_trash": 1, "failed": 0},
+                {
+                    "jobs_already_in_trash": 1,
+                    "jobs_moved_to_trash": 1,
+                    "jobs_failed": 0,
+                    "non_jobs_restored_to_inbox": 1,
+                    "non_jobs_already_safe": 1,
+                    "non_jobs_restore_failed": 0,
+                },
             )
-            self.assertEqual(gmail.trash_calls, ["inbox-1"])
-            self.assertEqual(
-                repository.pending_email_trash(),
-                [],
-            )
+            self.assertEqual(gmail.trash_calls, ["job-inbox"])
+            self.assertEqual(gmail.restore_calls, ["promo-trash"])
+            self.assertEqual(gmail.labels["promo-trash"], {"INBOX"})
+            self.assertEqual(gmail.labels["newsletter-inbox"], {"INBOX"})
+            self.assertEqual(repository.pending_email_trash(), [])
             stats = repository.triage_stats()
             self.assertEqual(stats["emails_trashed_confirmed"], 2)
             self.assertEqual(stats["emails_pending_trash"], 0)
+            self.assertEqual(stats["emails_non_opportunities_awaiting_restore"], 0)
 
     def test_move_does_not_mark_success_without_gmail_trash_confirmation(self):
         with tempfile.TemporaryDirectory() as directory:
             repository = self._repository(directory)
-            self._add_processed_email(repository, "not-confirmed", "Alerta pendente")
+            self._add_processed_email(
+                repository, "not-confirmed", "Alerta pendente", is_job_opportunity=True
+            )
 
             class UnconfirmedGmail:
                 def trash_message(self, message_id: str) -> dict:
@@ -149,6 +179,23 @@ class TrashReconciliationTests(unittest.TestCase):
                 repository.pending_email_trash(),
                 ["not-confirmed"],
             )
+
+    def test_non_job_email_is_never_moved_to_trash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repository = self._repository(directory)
+            self._add_processed_email(repository, "promo", "Promoção de passagens")
+            gmail = FakeGmail({"promo": {"INBOX"}})
+
+            moved = move_processed_email_to_trash(gmail, repository, "promo")
+
+            self.assertFalse(moved)
+            self.assertEqual(gmail.trash_calls, [])
+            self.assertEqual(repository.pending_email_trash(), [])
+            with repository._connect() as connection:
+                status = connection.execute(
+                    "SELECT trash_status FROM processed_emails WHERE message_id = 'promo'"
+                ).fetchone()["trash_status"]
+            self.assertEqual(status, "not_required")
 
     def test_opportunity_report_deduplicates_alerts_and_exposes_review_reasons(self):
         with tempfile.TemporaryDirectory() as directory:
