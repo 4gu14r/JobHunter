@@ -123,6 +123,11 @@ def normalize_fit_assessment(
     seniority = str(raw.get("seniority") or title_seniority or "unknown").strip().casefold()
     if seniority in {"mid", "mid-level", "intermediate"}:
         seniority = "pleno"
+    if seniority in {
+        "lead", "tech lead", "team lead", "staff", "principal",
+        "principal engineer", "senior lead",
+    }:
+        seniority = "senior"
     if seniority not in VALID_SENIORITY:
         seniority = title_seniority if title_seniority != "unknown" else "unknown"
 
