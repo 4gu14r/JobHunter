@@ -18,8 +18,21 @@ PlannerAction = Literal[
 ]
 
 
+class FieldDecision(BaseModel):
+    """Decisão tipada do Pensador para um campo observado no formulário."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    field_label: str = Field(min_length=1, max_length=160)
+    action: Literal["fill", "preserve", "skip_optional", "leave_blank"]
+    answer: str = Field(default="", max_length=2000)
+    rationale: str = Field(default="", max_length=400)
+    source_keys: list[str] = Field(default_factory=list, max_length=10)
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+
+
 class ThinkingPlan(BaseModel):
-    """Plano limitado: descreve uma decisão, nunca código ou comandos de browser."""
+    """Plano limitado: decisão de navegação e respostas de campos, sem código."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -30,6 +43,7 @@ class ThinkingPlan(BaseModel):
     evidence: str = Field(default="", max_length=300)
     max_navigation_hops: int = Field(default=6, ge=0, le=8)
     next_step: str = Field(default="", max_length=400)
+    field_decisions: list[FieldDecision] = Field(default_factory=list, max_length=30)
 
 
 class ThinkingAgent:
@@ -160,9 +174,21 @@ REGRAS DE DECISÃO:
   possível e continue os demais campos. Se o portal bloquear o envio por um
   campo factual obrigatório sem fonte, encerre apenas esta candidatura como
   failed e permita que a fila prossiga.
-- O Pensador deve explicar no next_step qual campo pretende tratar e qual
-  resposta baseada no perfil recomenda, sem produzir código, seletores ou
-  comandos executáveis.
+- Preencha field_decisions para os campos visíveis relevantes no
+  STAGEHAND_PAGE_INVENTORY. Cada item deve conter field_label, action, answer,
+  rationale, source_keys e confidence.
+- Use action=fill para respostas apoiadas no perfil ou respostas abertas
+  neutras/não factuais; preserve para valores já corretos; skip_optional para
+  campos opcionais; leave_blank para fatos estruturados sem fonte.
+- Para afirmações sobre experiência, formação, datas, empresas, cargos,
+  certificações, ferramentas dominadas, resultados ou métricas, source_keys
+  deve apontar para as chaves do perfil que sustentam a resposta. Não crie
+  fatos para preencher source_keys.
+- Em respostas abertas sem experiência direta, formule algo profissional
+  baseado em competências transferíveis ou interesse, sem afirmar vivência
+  não documentada. Não peça dados ao usuário.
+- O Pensador deve explicar no next_step qual campo tratar e a próxima ação,
+  sem produzir código, seletores ou comandos executáveis.
 - stop_closed somente com evidência explícita de vaga encerrada, expirada,
   removida ou não aceitando candidaturas. Inclua em evidence um trecho literal
   curto da observação que sustente isso.
@@ -197,7 +223,17 @@ Formato:
   "reason": "motivo curto",
   "evidence": "trecho literal da observação ou string vazia",
   "max_navigation_hops": 6,
-  "next_step": "uma única ação ou inspeção específica baseada no estado observado"
+  "next_step": "uma única ação ou inspeção específica baseada no estado observado",
+  "field_decisions": [
+    {{
+      "field_label": "rótulo exato observado",
+      "action": "fill",
+      "answer": "resposta curta baseada no perfil",
+      "rationale": "motivo da escolha",
+      "source_keys": ["experience", "skills"],
+      "confidence": 0.9
+    }}
+  ]
 }}
 """
 
