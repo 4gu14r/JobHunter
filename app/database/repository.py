@@ -129,34 +129,15 @@ class JobHunterRepository:
             if new_trash_column:
                 connection.execute("""
                     ALTER TABLE processed_emails
-                    ADD COLUMN trash_status TEXT NOT NULL DEFAULT 'trashed'
+                    ADD COLUMN trash_status TEXT NOT NULL DEFAULT 'pending'
                 """)
-
-            # Before this migration, Gemini-analyzed messages were trashed after
-            # persistence. The known missed path is the local filter, whose
-            # summary is stored in result_json. Retry only those older messages.
-            legacy_state = "trashed" if new_trash_column else "not_applicable"
-            legacy_rows = connection.execute("""
-                SELECT message_id, result_json
-                FROM processed_emails
-                WHERE trash_status = ?
-            """, (legacy_state,)).fetchall()
-            for row in legacy_rows:
-                try:
-                    result = json.loads(row["result_json"])
-                except (TypeError, json.JSONDecodeError):
-                    result = {}
-                summary = str(result.get("summary") or "")
-                status = (
-                    "pending"
-                    if summary.startswith("Descartado pelo filtro local:")
-                    else "trashed"
-                )
+                # The database cannot prove Gmail state. Every historical row
+                # must be reconciled against the real TRASH label before being
+                # marked as completed.
                 connection.execute("""
                     UPDATE processed_emails
-                    SET trash_status = ?
-                    WHERE message_id = ?
-                """, (status, row["message_id"]))
+                    SET trash_status = 'pending'
+                """)
 
     def enqueue(self, messages: list[dict[str, Any]]) -> int:
         """Queue Gmail message metadata, accepting both legacy and snake_case keys."""
@@ -452,6 +433,25 @@ class JobHunterRepository:
                         suggested_action="A candidatura somente poderá começar em uma etapa posterior, após validação do fluxo de navegação.",
                     )
 
+    def processed_emails_for_trash_audit(self, limit: int = 5000) -> list[dict[str, Any]]:
+        """Return processed messages whose actual Gmail label needs reconciliation."""
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT message_id, subject, trash_status
+                FROM processed_emails
+                ORDER BY analyzed_at ASC
+                LIMIT ?
+            """, (max(1, min(int(limit), 10000)),)).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_email_trash_pending(self, message_id: str) -> None:
+        with self._connect() as connection:
+            connection.execute("""
+                UPDATE processed_emails
+                SET trash_status = 'pending'
+                WHERE message_id = ?
+            """, (message_id,))
+
     def mark_email_trashed(self, message_id: str) -> None:
         with self._connect() as connection:
             connection.execute("""
@@ -495,7 +495,15 @@ class JobHunterRepository:
             "fit_unassessed": 0,
             "opportunities_without_link": 0,
             "emails_pending_trash": 0,
+            "emails_trashed_confirmed": sum(
+                1 for row in rows if row["trash_status"] == "trashed"
+            ),
             "applications": {row["status"]: row["total"] for row in app_rows},
+            "applications_confirmed": sum(
+                row["total"]
+                for row in app_rows
+                if row["status"] in {"submitted_confirmed", "registered_in_progress"}
+            ),
         }
 
         opportunities: dict[tuple[str, ...], dict[str, Any]] = {}
@@ -552,6 +560,87 @@ class JobHunterRepository:
                 stats["opportunities_without_link"] += 1
 
         return stats
+
+
+    def list_opportunities(self) -> list[dict[str, Any]]:
+        """Return one diagnostic row per distinct vacancy, not per alert email."""
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT message_id, result_json
+                FROM processed_emails
+                WHERE is_job_opportunity = 1
+                ORDER BY analyzed_at ASC
+            """).fetchall()
+
+        grouped: dict[tuple[str, ...], dict[str, Any]] = {}
+        priority = {"skip": 0, "review": 1, "apply": 2, "unassessed": 3}
+        for row in rows:
+            try:
+                result = json.loads(row["result_json"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+
+            url = result.get("application_url")
+            company = str(result.get("company") or "Empresa não identificada").strip()
+            position = str(result.get("position") or "Cargo não identificado").strip()
+            if isinstance(url, str) and url.strip():
+                key = ("url", canonicalize_application_url(url))
+            elif company != "Empresa não identificada" and position != "Cargo não identificado":
+                key = ("role", " ".join(company.casefold().split()), " ".join(position.casefold().split()))
+            else:
+                key = ("message", str(row["message_id"]))
+
+            fit = result.get("fit_assessment")
+            fit = fit if isinstance(fit, dict) else {}
+            decision = fit.get("decision") if fit.get("decision") in priority else "unassessed"
+            score = fit.get("match_score", 0)
+            confidence = fit.get("confidence", 0)
+            try:
+                score = max(0, min(100, int(score)))
+            except (TypeError, ValueError):
+                score = 0
+            try:
+                confidence = max(0.0, min(1.0, float(confidence)))
+            except (TypeError, ValueError):
+                confidence = 0.0
+
+            item = grouped.setdefault(key, {
+                "company": company,
+                "position": position,
+                "application_url": url,
+                "seniority": str(fit.get("seniority") or "unknown"),
+                "decision": decision,
+                "match_score": score,
+                "confidence": confidence,
+                "reasons": [],
+                "missing_requirements": [],
+                "email_count": 0,
+            })
+            item["email_count"] += 1
+            if priority[decision] < priority[item["decision"]]:
+                item["decision"] = decision
+            if score >= item["match_score"]:
+                item["match_score"] = score
+                item["confidence"] = confidence
+                item["seniority"] = str(fit.get("seniority") or "unknown")
+                item["company"] = company
+                item["position"] = position
+                item["application_url"] = url or item["application_url"]
+
+            for field in ("reasons", "missing_requirements"):
+                values = fit.get(field, [])
+                if isinstance(values, str):
+                    values = [values]
+                if isinstance(values, list):
+                    for value in values:
+                        cleaned = str(value).strip()
+                        if cleaned and cleaned not in item[field]:
+                            item[field].append(cleaned)
+
+        return sorted(
+            grouped.values(),
+            key=lambda item: (item["company"].casefold(), item["position"].casefold()),
+        )
 
     def unassessed_opportunities(self, limit: int = 100) -> list[dict[str, Any]]:
         with self._connect() as connection:
