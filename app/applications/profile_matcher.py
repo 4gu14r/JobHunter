@@ -128,7 +128,10 @@ def normalize_fit_assessment(
 
     # The title itself is a hard exclusion. "Senior" as an ATS brand/domain is
     # irrelevant because only the extracted vacancy title is checked.
-    if title_seniority == "senior" or seniority == "senior":
+    seniority_blocked = title_seniority == "senior" or seniority == "senior"
+    if title_seniority == "senior":
+        seniority = "senior"
+    if seniority_blocked:
         decision = "skip"
 
     try:
@@ -141,9 +144,9 @@ def normalize_fit_assessment(
     except (TypeError, ValueError):
         confidence = 0.0
 
-    if not safe_profile:
+    if not seniority_blocked and not safe_profile:
         decision = "review"
-    elif decision == "apply" and (score < 65 or confidence < 0.65):
+    elif not seniority_blocked and decision == "apply" and (score < 65 or confidence < 0.65):
         decision = "review"
 
     reasons = raw.get("reasons", [])
