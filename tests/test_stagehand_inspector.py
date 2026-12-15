@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from app.browser.stagehand_inspector import (
@@ -29,22 +30,22 @@ class StagehandInspectorTests(unittest.TestCase):
         self.assertTrue(inventory.fields[0].required)
         self.assertEqual(inventory.fields[0].options, ["Distrito Federal", "Goiás"])
 
-    def test_inspection_without_gemini_key_degrades_without_blocking(self):
+    def test_missing_isolated_environment_keeps_browser_use_fallback(self):
         inspector = StagehandInspector()
-        inspector.api_key = ""
-
-        result = inspector.inspect_fields("http://127.0.0.1:9222")
+        with patch.object(StagehandInspector, "_python", return_value=None):
+            self.assertIsNone(inspector.launch_browser(Path("/tmp/profile")))
+            result = inspector.inspect_fields("http://127.0.0.1:9222")
 
         self.assertFalse(result["available"])
-        self.assertIn("Chave Gemini", result["reason"])
+        self.assertIn("não instalado", result["reason"])
 
-    def test_missing_stagehand_sdk_is_reported_before_launch(self):
-        with patch(
-            "app.browser.stagehand_inspector.self_api_available",
-            return_value=False,
-        ):
-            with self.assertRaisesRegex(RuntimeError, "SDK Stagehand"):
-                StagehandInspector.launch_browser(None)
+    def test_missing_cdp_endpoint_does_not_request_stagehand_worker(self):
+        inspector = StagehandInspector()
+        with patch.object(inspector, "_run_worker") as worker:
+            result = inspector.inspect_fields(None)
+
+        worker.assert_not_called()
+        self.assertFalse(result["available"])
 
 
 if __name__ == "__main__":
