@@ -145,7 +145,7 @@ class JobHunterRepository:
                     UPDATE processed_emails
                     SET trash_status = CASE
                         WHEN is_job_opportunity = 1 THEN 'pending'
-                        ELSE 'not_required'
+                        ELSE 'pending_restore'
                     END
                 """)
 
@@ -475,7 +475,7 @@ class JobHunterRepository:
                 SELECT message_id, subject, trash_status
                 FROM processed_emails
                 WHERE is_job_opportunity = 0
-                  AND trash_status IN ('pending', 'trashed')
+                  AND trash_status IN ('pending_restore', 'pending', 'trashed')
                 ORDER BY analyzed_at ASC
                 LIMIT ?
             """, (max(1, min(int(limit), 10000)),)).fetchall()
@@ -547,7 +547,7 @@ class JobHunterRepository:
             "emails_non_opportunities_awaiting_restore": sum(
                 1 for row in rows
                 if not row["is_job_opportunity"]
-                and row["trash_status"] in {"pending", "trashed"}
+                and row["trash_status"] in {"pending_restore", "pending", "trashed"}
             ),
             "applications": {row["status"]: row["total"] for row in app_rows},
             "applications_confirmed": sum(
