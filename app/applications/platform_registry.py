@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 # Reconhecer um portal não significa possuir um adaptador dedicado.
 KNOWN_PORTALS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("linkedin", ("linkedin.com",)),
+    ("empregare", ("empregare.com",)),
     ("senior", ("portaldetalentos.senior.com.br", "senior.com.br")),
     ("gupy", ("gupy.io",)),
     ("infojobs", ("infojobs.com.br", "infojobs.com")),
