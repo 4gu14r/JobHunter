@@ -314,12 +314,12 @@ import time
                     report = "O executor concluiu um ciclo sem relatório textual verificável."
 
                 captcha = re.search(
-                    r"(?im)^CAPTCHA_DETECTED\\s*:\\s*(YES|SIM|TRUE)\\s*$",
+                    r"(?im)^CAPTCHA_DETECTED\s*:\s*(YES|SIM|TRUE)\s*$",
                     report,
                 )
                 if captcha:
                     captcha_attempts += 1
-                    print("\\n" + "=" * 64)
+                    print("\n" + "=" * 64)
                     print("JOBHUNTER: CAPTCHA / VERIFICAÇÃO HUMANA DETECTADA")
                     print("=" * 64)
                     print("O navegador permanecerá aberto na página atual.")
@@ -328,12 +328,12 @@ import time
                     if not sys.stdin.isatty() or captcha_attempts > 5:
                         return (
                             report
-                            + "\\nSTATUS: needs_intervention\\n"
+                            + "\nSTATUS: needs_intervention\n"
                             + "A etapa foi pausada para verificação humana."
                         )
 
                     input(
-                        "\\nDepois de resolver o CAPTCHA, pressione ENTER "
+                        "\nDepois de resolver o CAPTCHA, pressione ENTER "
                         "para o agente continuar..."
                     )
                     agent.add_new_task(
@@ -346,8 +346,8 @@ Execute no máximo UMA interação de navegador e depois relate o resultado.
                     continue
 
                 final_status = re.search(
-                    r"(?im)^STATUS\\s*:\\s*(submitted_confirmed|registered_in_progress|"
-                    r"needs_intervention|draft_saved|uncertain|failed)\\b",
+                    r"(?im)^STATUS\s*:\s*(submitted_confirmed|registered_in_progress|"
+                    r"needs_intervention|draft_saved|uncertain|failed)\b",
                     report,
                 )
                 if final_status:
@@ -365,10 +365,10 @@ Execute no máximo UMA interação de navegador e depois relate o resultado.
                     status = "failed" if plan.action == "stop_closed" else "needs_intervention"
                     return (
                         report
-                        + f"\\nSTATUS: {status}\\n"
-                        + f"PENSADOR_ACTION: {plan.action}\\n"
+                        + f"\nSTATUS: {status}\n"
+                        + f"PENSADOR_ACTION: {plan.action}\n"
                         + plan.reason
-                        + (f"\\nEVIDÊNCIA: {plan.evidence}" if plan.evidence else "")
+                        + (f"\nEVIDÊNCIA: {plan.evidence}" if plan.evidence else "")
                     ).strip()
 
                 if cycle + 1 >= max_steps:
@@ -389,7 +389,7 @@ Não envie a candidatura, não aceite declarações legais e não resolva CAPTCH
 
             return (
                 report
-                + "\\nSTATUS: uncertain\\n"
+                + "\nSTATUS: uncertain\n"
                 + "Limite de ciclos atingido sem confirmação final do portal."
             ).strip()
 
