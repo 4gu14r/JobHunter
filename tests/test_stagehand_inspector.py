@@ -1,5 +1,4 @@
-import io
-import selectors
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,25 +8,6 @@ from app.browser.stagehand_inspector import (
     PageFieldInventory,
     StagehandInspector,
 )
-
-
-class ImmediateSelector:
-    def __init__(self):
-        self.registered = None
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc, traceback):
-        return False
-
-    def register(self, fileobj, events):
-        self.registered = (fileobj, events)
-
-    def select(self, timeout=None):
-        if self.registered is None:
-            return []
-        return [(self.registered[0], self.registered[1])]
 
 
 class StagehandInspectorTests(unittest.TestCase):
@@ -70,10 +50,17 @@ class StagehandInspectorTests(unittest.TestCase):
         self.assertFalse(result["available"])
 
     def test_launch_keeps_worker_and_close_stops_it(self):
+        read_fd, write_fd = os.pipe()
+        try:
+            os.write(
+                write_fd,
+                b'{"available": true, "cdp_url": "http://127.0.0.1:9222"}\\n',
+            )
+        finally:
+            os.close(write_fd)
+
         process = Mock()
-        process.stdout = io.StringIO(
-            '{"available": true, "cdp_url": "http://127.0.0.1:9222"}'
-        )
+        process.stdout = os.fdopen(read_fd, "r", encoding="utf-8")
         process.poll.return_value = None
 
         inspector = StagehandInspector()
@@ -91,10 +78,6 @@ class StagehandInspectorTests(unittest.TestCase):
                 "app.browser.stagehand_inspector.subprocess.Popen",
                 return_value=process,
             ) as popen,
-            patch(
-                "app.browser.stagehand_inspector.selectors.DefaultSelector",
-                return_value=ImmediateSelector(),
-            ),
             tempfile.TemporaryDirectory() as profile,
         ):
             cdp_url = inspector.launch_browser(Path(profile))
