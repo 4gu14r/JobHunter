@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from browser_use import Agent, Browser
+from app.browser.stagehand_inspector import StagehandInspector
 from app.ai.gemini_rate_limiter import create_rate_limited_google_model
 from app.ai.thinking_agent import ThinkingAgent
 from app.applications.browser_tools import create_application_tools
@@ -211,6 +212,7 @@ Responda em português e não invente informações.
             "city": profile_address.get("city") or profile_location.get("city"),
             "state": profile_address.get("state") or profile_location.get("state"),
             "country": profile_address.get("country") or profile_location.get("country") or "Brasil",
+            "professional_profile": profile_context,
         }
 
         application_data = {
@@ -258,13 +260,9 @@ Responda em português e não invente informações.
         parsed_start = urlsplit(safe_url)
         start_origin = f"{parsed_start.scheme}://{parsed_start.netloc}"
 
-        browser = Browser(
-            "chromium",
-            user_data_dir=str(PROFILE_DIR),
-            block_ip_addresses=True,
-            headless=False,
-            keep_alive=True,
-        )
+        stagehand_inspector = StagehandInspector()
+        cdp_url = stagehand_inspector.launch_browser(PROFILE_DIR)
+        browser = Browser(cdp_url=cdp_url, keep_alive=True)
 
         active_agent = None
 
@@ -357,6 +355,14 @@ Execute no máximo UMA interação de navegador e depois relate o resultado.
 """
                     )
                     continue
+
+                field_inventory = stagehand_inspector.inspect_fields(cdp_url)
+                if field_inventory.get("available"):
+                    report += "\\nSTAGEHAND_PAGE_INVENTORY: " + json.dumps(
+                        field_inventory.get("inventory", {}),
+                        ensure_ascii=False,
+                        default=str,
+                    )
 
                 final_status = re.search(
                     r"(?im)^STATUS\s*:\s*(submitted_confirmed|registered_in_progress|"
@@ -765,7 +771,17 @@ PREENCHIMENTO:
 - Preserve campos já corretos e equivalentes ao perfil.
 - Não reenvie currículo correto que já esteja anexado.
 - Pule os campos opcionais sempre que possível.
-- Responda perguntas abertas rotineiras com fatos documentados.
+- Responda perguntas abertas rotineiras com respostas curtas, profissionais
+  e adaptadas à vaga, usando primeiro os fatos documentados no perfil e CV.
+- Se não houver experiência direta, destaque competências transferíveis,
+  conhecimentos relacionados, interesse real na função ou disposição para
+  aprender, sem afirmar que já executou atividades não documentadas.
+- Não pause para perguntar sobre detalhes ausentes. Em campos abertos, use
+  uma resposta neutra e honesta que não invente fatos. Para campos factuais
+  estruturados (datas, empresas, cargos, anos ou certificações), não fabrique
+  valores; deixe sem preencher quando possível e continue os demais campos.
+  Se o portal impedir o envio por exigir um fato inexistente nas fontes,
+  registre falha somente desta candidatura e continue a fila, sem chamar o usuário.
 - Não invente empresas, cargos, datas, formação, certificações, competências,
   resultados, métricas, disponibilidade ou experiências.
 - Use o salário anunciado quando informado; caso contrário, aplique as
