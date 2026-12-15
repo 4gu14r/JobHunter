@@ -429,8 +429,8 @@ A partir desta data, o repositório adota um fluxo Gitflow simplificado:
 - A análise do e-mail e a triagem de compatibilidade ocorrem na mesma chamada Gemini. A triagem usa decisão `apply`, `skip` ou `review`; `apply` exige score mínimo 65 e confiança mínima 0,65. Vagas em `skip` ou `review` permanecem no histórico, mas não entram na fila de candidaturas.
 
 ### Contagens e Lixeira do Gmail
-- `processed_emails.is_job_opportunity` sustenta a contagem real de oportunidades, separada do total de e-mails processados.
-- `python scripts/process_inbox.py --show-summary` exibe e-mails analisados, oportunidades identificadas, não-oportunidades, compatíveis, fora do perfil, sem aprovação automática, vagas sem link e fila de candidaturas.
+- `processed_emails.is_job_opportunity` sustenta a contagem de alertas que continham vagas. A contagem de oportunidades distintas usa URL canônica (ou empresa+cargo quando não há URL), evitando contar alertas duplicados como vagas diferentes.
+- `python scripts/process_inbox.py --show-summary` exibe e-mails analisados, e-mails que continham vaga, oportunidades distintas após deduplicação, não-oportunidades, compatíveis, fora do perfil, sem aprovação automática, vagas sem link e fila de candidaturas.
 - O resultado deve estar persistido em SQLite antes de chamar `trash_message`.
 - `trash_status` registra `pending` ou `trashed`. Falha na API do Gmail mantém o registro como pendente e o próximo ciclo tenta novamente.
 - A trilha de filtro local também precisa mover a mensagem para a Lixeira depois da persistência; nunca descartar antes de salvar.
