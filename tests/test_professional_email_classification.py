@@ -52,7 +52,10 @@ class ProfessionalEmailClassificationTests(unittest.TestCase):
 
     def test_travel_promotion_is_unrelated_and_not_a_professional_notification(self):
         subject = "Promoção de passagens aéreas"
-        self.assertEqual(classify_email(subject, "offers@example.com"), None)
+        self.assertEqual(
+            classify_email(subject, "offers@example.com"),
+            "Marketing explícito",
+        )
         self.assertIsNone(classify_professional_notification(subject, "offers@example.com"))
         self.assertIsNone(detect_specific_job_alert(subject, "offers@example.com"))
 
