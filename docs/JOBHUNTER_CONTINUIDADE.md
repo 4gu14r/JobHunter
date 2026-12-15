@@ -136,25 +136,26 @@ Portais mencionados/identificados no classificador do projeto incluem LinkedIn, 
   - `Janela opcional de salvamento detectada; escolhendo Não salvar.`
   - página `Candidaturas` mostrando Assistente Técnico Administrativo / G4F / `Candidatou-se em 06/12/2026` / `Em andamento`.
 
-## 9. Próximos passos — foco na etapa 5 antes de candidaturas
+## 9. Etapa 5 concluída e transição para candidaturas — 15/12/2026
 
-Não reiniciar o trabalho do zero. Não criar nova candidatura G4F.
+- A triagem de perfil está concluída para as oportunidades atuais. Apenas decisões `apply` entram na fila de execução; `review`, `skip` e vagas sem link não são enviadas ao navegador.
+- O piloto G4F/Senior já está registrado no histórico legado como **Em andamento** desde 06/12/2026. Não iniciar outra candidatura para a mesma empresa e cargo.
+- O executor geral `BrowserUseAgent.apply_to_vacancy` integra navegação dinâmica, autenticação, OTP pelo Gmail, preenchimento e confirmação no portal.
+- A ligação entre a fila central e esse executor é feita por `process_pending_applications`. O comando exclusivo para executar a fila existente é `--apply-pending`; ele não consulta Gmail nem reanalisa oportunidades.
+- Antes de abrir o navegador, verificar URL canônica e os históricos legados. Vagas já registradas precisam ser bloqueadas mesmo quando o alerta usa um link do LinkedIn e o registro anterior contém o link final do ATS.
+- Execuções interrompidas são movidas para `needs_review`; resultados ambíguos, falhas e rascunhos não são reenviados automaticamente.
+- A única pausa humana autorizada é CAPTCHA/verificação humana. Em terminal interativo, o executor mantém a mesma sessão e aguarda a resolução; a fila não avança para outra vaga enquanto essa intervenção estiver pendente.
+- A confirmação deve ser baseada no estado real do portal: `submitted_confirmed` ou `registered_in_progress`. Clique em Enviar/Concluir, isoladamente, nunca é confirmação.
 
-### Estado confirmado antes da etapa 5
-1. A ingestão Gmail, leitura de corpo HTML/texto e extração de links estão implementadas.
-2. Os resultados das análises são persistidos em `processed_emails`.
-3. A fila de e-mails e a fila de candidaturas são tabelas separadas.
-4. O piloto G4F/Senior já possui registro legado e não deve ser reenviado.
-5. Stagehand 4.5.0 inicia Chromium local persistente e o Browser Use se conecta por CDP; ainda não existe validação de candidatura ponta a ponta.
+### Primeiro lote operacional
 
-### Ordem de desenvolvimento atual
-1. Concluir a etapa 5: comparar cada oportunidade com experiência, formação, habilidades e objetivos profissionais antes de colocá-la na fila.
-2. Mostrar contagens distintas de e-mails analisados, oportunidades reais, vagas compatíveis, vagas fora do perfil e avaliações sem segurança suficiente.
-3. Persistir o resultado no SQLite e mover o e-mail para a Lixeira somente depois do commit; falhas na Lixeira permanecem pendentes para nova tentativa.
-4. Reavaliar oportunidades históricas sem classificação de perfil, sem abrir links ou iniciar candidaturas.
-5. Somente depois de validar esses resultados, iniciar a implementação das etapas 6 (navegação/ATS) e 7 (preenchimento/confirmação).
+Depois de sincronizar a branch `develop`, executar os testes e configurar o cofre local, a fila atual pode ser processada sem reabrir o Gmail:
 
-As etapas 6 e 7 permanecem bloqueadas nesta entrega. Mesmo que um timer antigo invoque `--apply`, nenhum navegador ou formulário pode ser iniciado.
+```bash
+python scripts/process_inbox.py --apply-pending --application-limit 6
+```
+
+O limite controla o número máximo de registros consumidos nesta rodada. Duplicidades são bloqueadas e falhas isoladas não impedem as próximas vagas; CAPTCHA pausa a fila. O comando não altera o monitoramento automático do Gmail e não deve ser incluído no timer periódico.
 
 ## 10. Como retomar em uma nova sessão
 
@@ -478,3 +479,16 @@ A partir desta data, o repositório adota um fluxo Gitflow simplificado:
 - `trash_status = 'not_required'` representa mensagens novas que não podem ser movidas para a Lixeira; registros não relacionados a vagas encontrados em migrações antigas usam `pending_restore` até a consulta do Gmail. A fila de novas tentativas inclui somente oportunidades.
 - `--repair-processed-email-trash` confere oportunidades e restaura à Caixa de Entrada mensagens não relacionadas a vagas que a versão anterior tenha movido para a Lixeira. A restauração só é concluída após confirmar no Gmail a etiqueta `INBOX` e a ausência de `TRASH`.
 - Mensagens não identificadas como oportunidades são preservadas por segurança; não são descartadas apenas por terem sido filtradas localmente ou classificadas como não-vaga.
+
+
+## Execução direta da fila de candidaturas — 15/12/2026
+
+- `python scripts/process_inbox.py --apply-pending --application-limit N` recupera oportunidades já avaliadas que ainda não estejam na fila e executa até N candidaturas aprovadas no SQLite.
+- Esse modo não conecta ao Gmail, não busca novas mensagens, não reprocessa e-mails e não chama o Gemini para nova triagem. O executor usa o Gemini e o limitador compartilhado somente durante a navegação/preenchimento da candidatura.
+- Somente registros com `fit_assessment.decision = apply` e nível diferente de sênior podem iniciar o navegador.
+- A proteção de duplicidade compara URL canônica na fila/históricos e também empresa + cargo nos históricos legados `application_runs` e `application_progress`. Isso protege o registro G4F/Senior quando a oportunidade chega por um URL do LinkedIn.
+- O worker marca cada tentativa como `processing` antes de abrir o portal e registra o resultado em `application_queue` e `application_logs`.
+- Após interrupção abrupta, o registro vai para `needs_review`; nunca é reenviado automaticamente. `uncertain`, `draft_saved`, `failed` e `needs_review` também não voltam à fila por conta própria.
+- A falha técnica de uma candidatura é registrada e o worker tenta a próxima. CAPTCHA/verificação humana pausa o lote imediatamente, sem iniciar outra vaga.
+- O envio final está autorizado pelas regras do perfil e pela autorização expressa registrada neste documento. O executor deve enviar uma única vez e confirmar o estado real do portal.
+- O comando não deve ser colocado no timer periódico. O comando padrão de monitoramento de e-mails continua sem `--apply`/ `--apply-pending`.
