@@ -379,19 +379,35 @@ def create_application_tools() -> Tools:
             return "Domínio do remetente inválido."
 
         connector = GmailConnector()
-        try:
-            messages = connector.list_message_ids(
-                query=f"newer_than:1d from:{domain}",
-                max_results=20,
-            )
-        except Exception as error:
-            return f"Não foi possível pesquisar o Gmail ({type(error).__name__})."
+        labels = domain.split(".")
+        sender_domains = [domain]
+        for size in (2, 3):
+            if len(labels) >= size:
+                candidate_domain = ".".join(labels[-size:])
+                if candidate_domain not in sender_domains:
+                    sender_domains.append(candidate_domain)
+
+        messages = []
+        for sender_domain in sender_domains:
+            try:
+                messages.extend(
+                    connector.list_message_ids(
+                        query=f"newer_than:1d from:{sender_domain}",
+                        max_results=20,
+                    )
+                )
+            except Exception:
+                continue
+        if not messages:
+            return f"Nenhum e-mail recente encontrado para {domain}."
 
         candidates = []
+        seen_messages = set()
         for item in messages:
             message_id = item.get("id")
-            if not message_id:
+            if not message_id or message_id in seen_messages:
                 continue
+            seen_messages.add(message_id)
             try:
                 message = connector.get_message_content(message_id)
             except Exception:
@@ -399,7 +415,12 @@ def create_application_tools() -> Tools:
 
             sender_address = parseaddr(message.get("sender", ""))[1]
             sender_host = sender_address.rsplit("@", 1)[-1].lower() if "@" in sender_address else ""
-            if not (sender_host == domain or sender_host.endswith("." + domain)):
+            if not any(
+                sender_host == candidate_domain
+                or sender_host.endswith("." + candidate_domain)
+                or candidate_domain.endswith("." + sender_host)
+                for candidate_domain in sender_domains
+            ):
                 continue
 
             subject = str(message.get("subject") or "")
@@ -417,7 +438,10 @@ def create_application_tools() -> Tools:
                     continue
                 link_host = (urlsplit(url).hostname or "").lower()
                 if not (
-                    link_host == domain
+                    link_host == sender_host
+                    or link_host.endswith("." + sender_host)
+                    or sender_host.endswith("." + link_host)
+                    or link_host == domain
                     or link_host.endswith("." + domain)
                     or domain.endswith("." + link_host)
                 ):
