@@ -63,7 +63,10 @@ def _portal_host(
             host = urlsplit(candidate).hostname
         except ValueError:
             host = None
-        if host:
+        if host and re.fullmatch(
+            r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+",
+            host.lower().rstrip("."),
+        ):
             return host.lower().rstrip(".")
 
     ignored_hosts = {
