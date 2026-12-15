@@ -1037,7 +1037,7 @@ class JobHunterRepository:
         return added
 
 
-    def list_opportunities(self) -> list[dict[str, Any]]:
+    def list_opportunity_email_records(self) -> list[dict[str, Any]]:
         with self._connect() as connection:
             rows = connection.execute("""
                 SELECT * FROM processed_emails
