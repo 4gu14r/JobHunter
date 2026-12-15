@@ -54,7 +54,7 @@ class StagehandInspectorTests(unittest.TestCase):
         try:
             os.write(
                 write_fd,
-                b'{"available": true, "cdp_url": "http://127.0.0.1:9222"}\\n',
+                b'{"available": true, "cdp_url": "http://127.0.0.1:9222"}',
             )
         finally:
             os.close(write_fd)
