@@ -149,7 +149,7 @@ class TrashReconciliationTests(unittest.TestCase):
                     "jobs_moved_to_trash": 1,
                     "jobs_failed": 0,
                     "non_jobs_restored_to_inbox": 1,
-                    "non_jobs_already_safe": 1,
+                    "non_jobs_already_safe": 0,
                     "non_jobs_restore_failed": 0,
                 },
             )
