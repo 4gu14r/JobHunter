@@ -117,7 +117,7 @@ class TrashReconciliationTests(unittest.TestCase):
             })
             totals = repair_processed_email_trash(gmail, repository)
             self.assertEqual(totals["non_jobs_restored_to_inbox"], 1)
-            self.assertEqual(totals["jobs_moved_to_trash"], 1)
+            self.assertEqual(totals["eligible_moved_to_trash"], 1)
             self.assertEqual(gmail.labels["old-filter"], {"INBOX"})
 
     def test_repair_trashes_only_vacancies_and_restores_non_vacancies(self):
