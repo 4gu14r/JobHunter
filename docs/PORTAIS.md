@@ -25,6 +25,17 @@ existam adaptadores de candidatura funcionais.
 - Workday
 - Greenhouse
 - Lever
+- Empregare
 
 A ordem exata original dos demais portais ainda precisa ser recuperada antes de
 definir a sequência completa de implementação.
+
+
+## Adaptador universal ATS e Empregare
+
+- `app/applications/universal_ats_adapter.py` fornece orientações comuns para ATSs desconhecidos e regras conservadoras para o Empregare.
+- O Empregare é reconhecido pelo domínio `empregare.com`, com validação de limite de domínio para rejeitar domínios parecidos.
+- As rotas `/pt-br/vagas`, `/pt-br/entrar` e `/pt-br/login` são tratadas como páginas genéricas/intermediárias, não como uma vaga identificada.
+- Se o alerta cair numa página genérica, a busca só pode usar cargo + empresa (e localidade quando disponível); resultados precisam corresponder inequivocamente. É proibido pesquisar apenas o nome da empresa ou escolher vaga parecida.
+- O destino real e a URL completa da página são reportados na descoberta e as orientações do adaptador são recalculadas antes da autenticação/preenchimento.
+- O fluxo Sicoob/Empregare ainda precisa ser reproduzido no Chromium autenticado para validar localização da vaga, login/recuperação e preenchimento sem perder o destino.
