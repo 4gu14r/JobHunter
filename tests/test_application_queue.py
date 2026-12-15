@@ -340,5 +340,90 @@ class ApplicationQueueTests(unittest.TestCase):
         self.assertEqual(self.repository.application_stats(), {})
 
 
+    def _record_standalone_application(self, application_url, status="registered_in_progress"):
+        with self.repository._connect() as connection:
+            connection.execute("""
+                CREATE TABLE application_runs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    company TEXT NOT NULL,
+                    position TEXT NOT NULL,
+                    application_url TEXT NOT NULL,
+                    status TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                INSERT INTO application_runs (
+                    company, position, application_url, status
+                ) VALUES (?, ?, ?, ?)
+            """, (
+                "G4F",
+                "Assistente Técnico Administrativo",
+                application_url,
+                status,
+            ))
+
+    def test_new_email_does_not_queue_vacancy_already_registered_by_legacy_executor(self):
+        registered_url = (
+            "https://g4f.portaldetalentos.senior.com.br/"
+            "vacancy/73d73f62-91e4-45ad-8d2e-0851826d96ea"
+        )
+        self._record_standalone_application(
+            registered_url + "/?utm_source=alert#details"
+        )
+        message = {
+            "id": "email-g4f-alert-again",
+            "thread_id": "thread-g4f-alert-again",
+            "sender": "alerts@example.com",
+            "subject": "Nova vaga G4F",
+            "date": "Mon, 15 Dec 2026 08:00:00 -0300",
+        }
+        self.repository.enqueue([message])
+        self.repository.mark_processing(message["id"])
+
+        self.repository.complete(message, {
+            "is_job_opportunity": True,
+            "company": "G4F",
+            "position": "Assistente Técnico Administrativo",
+            "application_url": registered_url,
+        })
+
+        self.assertEqual(self.repository.application_stats(), {})
+        events = self.repository.list_application_logs(
+            message_id=message["id"],
+            limit=5,
+        )
+        self.assertEqual(events[0]["reason_code"], "prior_standalone_application")
+        self.assertEqual(events[0]["status"], "skipped")
+        self.assertIn("Não reenviar", events[0]["suggested_action"])
+
+    def test_pending_queue_row_is_blocked_by_legacy_application_history(self):
+        registered_url = (
+            "https://g4f.portaldetalentos.senior.com.br/"
+            "vacancy/73d73f62-91e4-45ad-8d2e-0851826d96ea"
+        )
+        self._record_standalone_application(registered_url)
+
+        with self.repository._connect() as connection:
+            connection.execute("""
+                INSERT INTO application_queue (
+                    message_id, application_url, company, position, result_json
+                ) VALUES (?, ?, ?, ?, ?)
+            """, (
+                "already-pending",
+                registered_url + "?utm_source=old-email",
+                "G4F",
+                "Assistente Técnico Administrativo",
+                "{}",
+            ))
+
+        self.assertEqual(
+            self.repository.blocking_status_for_url(
+                registered_url,
+                exclude_message_id="already-pending",
+            ),
+            "registered_in_progress",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
