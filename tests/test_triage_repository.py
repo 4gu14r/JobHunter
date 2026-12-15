@@ -49,6 +49,26 @@ class TriageRepositoryTests(unittest.TestCase):
         self.repository.mark_processing(message_id)
         self.repository.complete(message, result)
 
+    def test_duplicate_alert_emails_count_as_one_distinct_opportunity(self):
+        result = {
+            "is_job_opportunity": True,
+            "company": "Empresa",
+            "position": "Desenvolvedor Python Pleno",
+            "application_url": "https://jobs.example.com/vacancy/42?trackingId=one",
+            "fit_assessment": FIT_APPLY,
+        }
+        self._process("alert-one", result)
+        second = dict(result)
+        second["application_url"] = "https://jobs.example.com/vacancy/42?trackingId=two"
+        self._process("alert-two", second)
+
+        stats = self.repository.triage_stats()
+        self.assertEqual(stats["emails_analyzed"], 2)
+        self.assertEqual(stats["opportunity_alerts"], 2)
+        self.assertEqual(stats["opportunities_identified"], 1)
+        self.assertEqual(stats["fit_apply"], 1)
+        self.assertEqual(stats["applications"], {"pending": 1})
+
     def test_senior_opportunity_is_counted_but_not_queued(self):
         self._process("senior-email", {
             "is_job_opportunity": True,
