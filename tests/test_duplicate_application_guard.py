@@ -72,8 +72,19 @@ class DuplicateApplicationExecutionGuardTests(unittest.TestCase):
         self.assertEqual(events[0]["event_type"], "skipped")
         self.assertEqual(events[0]["status"], "needs_review")
 
-    def test_approved_vacancy_stays_pending_while_portal_phases_are_disabled(self):
+    def test_approved_vacancy_is_dispatched_to_browser_agent(self):
         url = "https://jobs.example.com/opening/approved"
+        result = {
+            "company": "Empresa",
+            "position": "Desenvolvedor Pleno",
+            "application_url": url,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.9,
+                "seniority": "pleno",
+            },
+        }
         with self.repository._connect() as connection:
             connection.execute(
                 """
@@ -81,39 +92,148 @@ class DuplicateApplicationExecutionGuardTests(unittest.TestCase):
                     message_id, application_url, company, position, result_json, status, attempts
                 ) VALUES (?, ?, ?, ?, ?, 'pending', 0)
                 """,
-                (
-                    "approved-stage5",
-                    url,
-                    "Empresa",
-                    "Desenvolvedor Pleno",
-                    json.dumps({
-                        "company": "Empresa",
-                        "position": "Desenvolvedor Pleno",
-                        "application_url": url,
-                        "fit_assessment": {
-                            "decision": "apply",
-                            "match_score": 90,
-                            "confidence": 0.9,
-                            "seniority": "pleno",
-                        },
-                    }),
-                ),
+                ("approved-stage5", url, "Empresa", "Desenvolvedor Pleno", json.dumps(result)),
             )
 
-        with patch(
-            "app.browser.browser_use_agent.BrowserUseAgent",
-            side_effect=AssertionError("Browser must stay disabled during stage 5"),
-        ):
+        with patch("app.browser.browser_use_agent.BrowserUseAgent") as agent_class:
+            agent = agent_class.return_value
+            agent.apply_to_vacancy.return_value = {
+                "status": "submitted_confirmed",
+                "report": "STATUS: submitted_confirmed\\nConfirmação visível no portal.",
+            }
             process_pending_applications(self.repository, limit=1)
 
+        agent.apply_to_vacancy.assert_called_once_with(
+            url,
+            result,
+            failure_insights=[],
+        )
         with self.repository._connect() as connection:
             row = connection.execute(
                 "SELECT status, attempts FROM application_queue WHERE message_id = ?",
                 ("approved-stage5",),
             ).fetchone()
+        self.assertEqual(row["status"], "submitted_confirmed")
+        self.assertEqual(row["attempts"], 1)
 
-        self.assertEqual(row["status"], "pending")
-        self.assertEqual(row["attempts"], 0)
+    def test_legacy_registered_company_and_position_blocks_different_url(self):
+        legacy_url = (
+            "https://g4f.portaldetalentos.senior.com.br/"
+            "vacancy/73d73f62-91e4-45ad-8d2e-0851826d96ea"
+        )
+        linkedin_url = "https://www.linkedin.com/jobs/view/4499000000/"
+        result = {
+            "company": "G4F",
+            "position": "Assistente Técnico Administrativo",
+            "application_url": linkedin_url,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.9,
+                "seniority": "junior",
+            },
+        }
+        with self.repository._connect() as connection:
+            connection.execute(
+                """
+                CREATE TABLE application_runs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    company TEXT NOT NULL,
+                    position TEXT NOT NULL,
+                    application_url TEXT NOT NULL,
+                    status TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                """
+                INSERT INTO application_runs (company, position, application_url, status)
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    "G4F",
+                    "ASSISTENTE TECNICO ADMINISTRATIVO",
+                    legacy_url,
+                    "registered_in_progress",
+                ),
+            )
+            connection.execute(
+                """
+                INSERT INTO application_queue (
+                    message_id, application_url, company, position, result_json, status, attempts
+                ) VALUES (?, ?, ?, ?, ?, 'pending', 0)
+                """,
+                (
+                    "g4f-linkedin-alert",
+                    linkedin_url,
+                    "G4F",
+                    "Assistente Técnico Administrativo",
+                    json.dumps(result),
+                ),
+            )
+
+        with patch(
+            "app.browser.browser_use_agent.BrowserUseAgent",
+            side_effect=AssertionError("O executor não pode abrir vaga já registrada"),
+        ):
+            process_pending_applications(self.repository, limit=1)
+
+        with self.repository._connect() as connection:
+            row = connection.execute(
+                "SELECT status, report FROM application_queue WHERE message_id = ?",
+                ("g4f-linkedin-alert",),
+            ).fetchone()
+        self.assertEqual(row["status"], "needs_review")
+        self.assertIn("DUPLICATE_APPLICATION_URL: YES", row["report"])
+
+    def test_captcha_handoff_stops_the_remaining_queue(self):
+        first = {
+            "company": "Empresa A",
+            "position": "Desenvolvedor Júnior",
+            "application_url": "https://jobs.example.com/a",
+            "fit_assessment": {"decision": "apply", "seniority": "junior"},
+        }
+        second = {
+            "company": "Empresa B",
+            "position": "Analista Pleno",
+            "application_url": "https://jobs.example.com/b",
+            "fit_assessment": {"decision": "apply", "seniority": "pleno"},
+        }
+        with self.repository._connect() as connection:
+            for message_id, result in (("captcha-a", first), ("captcha-b", second)):
+                connection.execute(
+                    """
+                    INSERT INTO application_queue (
+                        message_id, application_url, company, position, result_json, status, attempts
+                    ) VALUES (?, ?, ?, ?, ?, 'pending', 0)
+                    """,
+                    (
+                        message_id,
+                        result["application_url"],
+                        result["company"],
+                        result["position"],
+                        json.dumps(result),
+                    ),
+                )
+
+        with patch("app.browser.browser_use_agent.BrowserUseAgent") as agent_class:
+            agent = agent_class.return_value
+            agent.apply_to_vacancy.return_value = {
+                "status": "needs_intervention",
+                "report": "STATUS: needs_intervention\\nCAPTCHA_DETECTED: YES",
+            }
+            process_pending_applications(self.repository, limit=2)
+
+        agent.apply_to_vacancy.assert_called_once()
+        with self.repository._connect() as connection:
+            states = {
+                row["message_id"]: row["status"]
+                for row in connection.execute(
+                    "SELECT message_id, status FROM application_queue"
+                )
+            }
+        self.assertEqual(states["captcha-a"], "needs_intervention")
+        self.assertEqual(states["captcha-b"], "pending")
 
     def test_failed_prior_copy_blocks_automatic_duplicate_retry(self):
         url = "https://jobs.example.com/opening/42"
