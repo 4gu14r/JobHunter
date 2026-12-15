@@ -280,3 +280,12 @@ O módulo `app/ai/thinking_agent.py` separa planejamento e execução:
 A integração inicial acontece em `BrowserUseAgent.apply_to_vacancy`: o pensador autoriza a abertura do link original e reavalia o relatório da descoberta antes de permitir a etapa de autenticação/preenchimento. Esta é a primeira camada do ciclo pensador → executor; ainda não representa planejamento independente após cada clique ou cada campo do formulário.
 
 Testes unitários do contrato e das decisões do pensador ficam em `tests/test_thinking_agent.py`. Eles usam Gemini simulado e não abrem navegador nem enviam candidaturas.
+
+
+## Atualização — replanejamento contínuo do Pensador
+
+- O executor agora limita cada ciclo do Browser Use a uma unidade curta de execução (`max_steps=2`), pede ao Pensador uma nova decisão e só então adiciona a próxima tarefa à mesma sessão do navegador.
+- O estágio `after_executor_step` exige uma próxima interação objetiva antes de autorizar a continuação. Se o Gemini falhar, a resposta não trouxer o próximo passo ou houver incerteza, a execução para de forma segura.
+- CAPTCHA continua pausando a mesma sessão para resolução manual; após a intervenção, o executor retoma sem reiniciar a candidatura.
+- O limite de ciclos e o timeout total continuam configuráveis pelas variáveis já existentes.
+- Esta alteração ainda precisa de execução dos testes no WSL e validação no Chromium. O ciclo curto instrui uma interação por rodada, mas a validação deve confirmar que o modelo não agrupa múltiplas ações dentro de uma única célula Python.
