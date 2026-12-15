@@ -115,7 +115,8 @@ def build_universal_ats_guidance(*, original_url: str, vacancy: dict) -> str:
     portal = identify_portal(original_url)
     if portal == "empregare":
         return EmpregareAdapter.guidance(original_url, vacancy)
-    return """
+
+    generic = """
 ADAPTADOR UNIVERSAL ATS:
 - Preserve o link original e siga somente redirecionamentos ligados à mesma vaga.
 - Identifique o portal real, a empresa e o cargo antes de preencher.
@@ -126,3 +127,9 @@ ADAPTADOR UNIVERSAL ATS:
 - Se a página perder a relação verificável com a vaga, pare; não faça busca genérica.
 - Nunca envie duas vezes nem classifique um clique como confirmação.
 """.strip()
+    empregare = EmpregareAdapter.guidance("https://www.empregare.com", vacancy)
+    return (
+        generic
+        + "\\n\\nSE O REDIRECIONAMENTO CHEGAR AO EMPREGARE, APLIQUE ESTAS REGRAS:\\n"
+        + empregare
+    )
