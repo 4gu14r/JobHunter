@@ -1,8 +1,8 @@
-import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from app.browser.stagehand_inspector import (
     PageFieldInventory,
@@ -50,47 +50,42 @@ class StagehandInspectorTests(unittest.TestCase):
         self.assertFalse(result["available"])
 
     def test_launch_keeps_worker_and_close_stops_it(self):
-        read_fd, write_fd = os.pipe()
-        try:
-            os.write(
-                write_fd,
-                b'{"available": true, "cdp_url": "http://127.0.0.1:9222"}',
-            )
-        finally:
-            os.close(write_fd)
-
-        process = Mock()
-        process.stdout = os.fdopen(read_fd, "r", encoding="utf-8")
-        process.poll.return_value = None
-
         inspector = StagehandInspector()
-        with (
-            patch.object(
-                StagehandInspector,
-                "_python",
-                return_value=Path("/fake/stagehand-python"),
-            ),
-            patch(
-                "app.browser.stagehand_inspector.STAGEHAND_WORKER",
-                Path("/fake/stagehand_worker.py"),
-            ),
-            patch(
-                "app.browser.stagehand_inspector.subprocess.Popen",
-                return_value=process,
-            ) as popen,
-            tempfile.TemporaryDirectory() as profile,
-        ):
-            cdp_url = inspector.launch_browser(Path(profile))
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            worker_script = root / "worker.py"
+            worker_script.write_text(
+                "import json\\n"
+                "import time\\n"
+                "print(json.dumps({\"available\": True, "
+                "\"cdp_url\": \"http://127.0.0.1:9222\"}), flush=True)\\n"
+                "while True:\\n"
+                "    time.sleep(1)\\n",
+                encoding="utf-8",
+            )
 
-            self.assertEqual(cdp_url, "http://127.0.0.1:9222")
-            self.assertIs(inspector._browser_worker, process)
-            self.assertIn("--keep-process", popen.call_args.args[0])
+            with (
+                patch.object(
+                    StagehandInspector,
+                    "_python",
+                    return_value=Path(sys.executable),
+                ),
+                patch(
+                    "app.browser.stagehand_inspector.STAGEHAND_WORKER",
+                    worker_script,
+                ),
+            ):
+                cdp_url = inspector.launch_browser(root)
 
-            inspector.close_browser_worker()
+                self.assertEqual(cdp_url, "http://127.0.0.1:9222")
+                process = inspector._browser_worker
+                self.assertIsNotNone(process)
+                self.assertIsNone(process.poll())
 
-        process.terminate.assert_called_once()
-        process.wait.assert_called_once_with(timeout=5)
-        self.assertIsNone(inspector._browser_worker)
+                inspector.close_browser_worker()
+
+                self.assertIsNotNone(process.poll())
+                self.assertIsNone(inspector._browser_worker)
 
 
 if __name__ == "__main__":
