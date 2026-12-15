@@ -64,6 +64,12 @@ class StagehandInspector:
             }
 
         try:
+            if arguments and arguments[0] == "inspect":
+                # Compartilha o limitador do Gemini com Browser Use e Pensador.
+                from app.ai.gemini_rate_limiter import acquire_request_slot_sync
+
+                acquire_request_slot_sync()
+
             result = subprocess.run(
                 [str(python), str(STAGEHAND_WORKER), *arguments],
                 cwd=PROJECT_ROOT,
