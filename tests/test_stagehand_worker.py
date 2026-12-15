@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 import tempfile
 import types
@@ -42,6 +43,59 @@ class FakeConnectBrowser:
 
 
 class StagehandWorkerLaunchTests(unittest.TestCase):
+    def test_chromium_executable_selects_full_chromium_not_headless_shell(self):
+        with tempfile.TemporaryDirectory() as home:
+            cache = Path(home) / ".cache" / "ms-playwright"
+            headless_shell = (
+                cache / "chromium_headless_shell-1234" / "chrome-linux" / "headless_shell"
+            )
+            full_chromium = cache / "chromium-1234" / "chrome-linux64" / "chrome"
+            headless_shell.parent.mkdir(parents=True)
+            full_chromium.parent.mkdir(parents=True)
+            headless_shell.write_text("headless shell")
+            full_chromium.write_text("full chromium")
+
+            with patch.object(Path, "home", return_value=Path(home)):
+                selected = stagehand_worker.chromium_executable()
+
+        self.assertEqual(selected, str(full_chromium))
+
+    def test_chromium_executable_does_not_use_headless_shell_alone(self):
+        with tempfile.TemporaryDirectory() as home:
+            headless_shell = (
+                Path(home)
+                / ".cache"
+                / "ms-playwright"
+                / "chromium_headless_shell-1234"
+                / "chrome-linux"
+                / "headless_shell"
+            )
+            headless_shell.parent.mkdir(parents=True)
+            headless_shell.write_text("headless shell")
+
+            with patch.object(Path, "home", return_value=Path(home)):
+                selected = stagehand_worker.chromium_executable()
+
+        self.assertIsNone(selected)
+
+    def test_configured_headless_shell_is_rejected(self):
+        with tempfile.TemporaryDirectory() as home:
+            cache = Path(home) / ".cache" / "ms-playwright"
+            headless_shell = Path(home) / "configured" / "headless_shell"
+            full_chromium = cache / "chromium-1234" / "chrome-linux64" / "chrome"
+            headless_shell.parent.mkdir(parents=True)
+            full_chromium.parent.mkdir(parents=True)
+            headless_shell.write_text("headless shell")
+            full_chromium.write_text("full chromium")
+
+            with (
+                patch.object(Path, "home", return_value=Path(home)),
+                patch.dict(os.environ, {"JOBHUNTER_CHROMIUM_PATH": str(headless_shell)}),
+            ):
+                selected = stagehand_worker.chromium_executable()
+
+        self.assertEqual(selected, str(full_chromium))
+
     def test_close_command_closes_the_browser_attached_by_cdp(self):
         local = FakeLocalBrowser()
         attached = FakeConnectBrowser()
