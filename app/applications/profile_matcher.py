@@ -14,6 +14,7 @@ PROFESSIONAL_PROFILE_FIELDS = (
     "professional_summaries",
     "target_roles",
     "projects",
+    "salary_preferences",
 )
 VALID_DECISIONS = {"apply", "skip", "review"}
 VALID_SENIORITY = {"trainee", "junior", "pleno", "senior", "unknown"}
