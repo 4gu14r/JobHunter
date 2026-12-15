@@ -342,3 +342,14 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 - `tests/test_profile_field_interpreter.py`: nome composto, separação primeiro nome/sobrenome, campo desconhecido e desambiguação Brasília/DF.
 - `tests/test_credential_vault_candidates.py`: armazenamento criptografado e limite de duas senhas.
 - Executar `python -m pytest -q` e validar Chromium real antes de integrar/mesclar. Não considerar a implementação validada apenas por abrir a PR.
+
+
+## Atualização — adaptador universal ATS e Empregare
+
+- `app/applications/universal_ats_adapter.py` centraliza instruções universais e guardrails do Empregare.
+- `platform_registry.py` reconhece `empregare.com` e só aceita host igual ao domínio ou subdomínio verdadeiro; sufixos parecidos são rejeitados.
+- Rotas genéricas do Empregare (home, `/pt-br/vagas`, `/pt-br/entrar`, `/pt-br/login`) não são consideradas páginas de vaga. Se for indispensável localizar a vaga, usar busca exata por cargo + empresa (+ localidade quando houver) e confirmar correspondência única.
+- O executor informa `PORTAL_URL` na descoberta e recalcula as orientações a partir da página real antes de autenticar e preencher.
+- O adaptador não pede intervenção: ausência de correspondência inequívoca ou falha técnica encerra somente aquela candidatura e deixa a fila seguir.
+- Aceites obrigatórios já autorizados pelo candidato podem ser realizados; marketing e compartilhamentos opcionais permanecem desmarcados.
+- A navegação Empregare ainda precisa de validação real no WSL/Chromium autenticado; não considerar o adaptador testado em portal real somente pelos testes unitários.
