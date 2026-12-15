@@ -122,7 +122,10 @@ class TriageRepositoryTests(unittest.TestCase):
             ])
 
         migrated = JobHunterRepository(db_path)
-        self.assertEqual(migrated.pending_email_trash(), ["legacy-filtered"])
+        self.assertEqual(
+            migrated.pending_email_trash(),
+            ["legacy-filtered", "legacy-analyzed"],
+        )
         with migrated._connect() as connection:
             statuses = {
                 row["message_id"]: row["trash_status"]
@@ -131,7 +134,7 @@ class TriageRepositoryTests(unittest.TestCase):
                 )
             }
         self.assertEqual(statuses["legacy-filtered"], "pending")
-        self.assertEqual(statuses["legacy-analyzed"], "trashed")
+        self.assertEqual(statuses["legacy-analyzed"], "pending")
 
     def test_email_trash_is_pending_until_gmail_confirms_success(self):
         self._process("trash-email", {
