@@ -250,6 +250,29 @@ Formato:
                 reason=f"Resposta do pensador inválida; aplicado modo seguro ({type(error).__name__}).",
             )
 
+        profile_keys = set(safe_candidate.get("professional_profile", {}).keys())
+        vacancy_keys = set(safe_vacancy.keys())
+        for decision in plan.field_decisions:
+            if decision.action == "fill" and not decision.answer.strip():
+                return self._fallback(
+                    stage=stage,
+                    original_url=original_url,
+                    reason="O Pensador recomendou preencher um campo sem fornecer resposta.",
+                )
+            for source_key in decision.source_keys:
+                if source_key.startswith("vacancy."):
+                    root = source_key.split(".", 1)[1].split(".", 1)[0].split("[", 1)[0]
+                    valid_source = root in vacancy_keys
+                else:
+                    root = source_key.split(".", 1)[0].split("[", 1)[0]
+                    valid_source = root in profile_keys
+                if not valid_source:
+                    return self._fallback(
+                        stage=stage,
+                        original_url=original_url,
+                        reason="O Pensador citou uma fonte de campo que não existe no perfil/vaga.",
+                    )
+
         if plan.stage != stage or plan.original_url != original_url:
             return self._fallback(
                 stage=stage,
