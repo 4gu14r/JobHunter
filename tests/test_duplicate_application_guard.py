@@ -306,7 +306,7 @@ class DuplicateApplicationExecutionGuardTests(unittest.TestCase):
                         "Empresa A",
                         "Cargo A",
                         json.dumps({"fit_assessment": {"decision": "apply"}}),
-                        "STATUS: failed\\nO executor anterior não retornou inventário de campos ou relatório de estado da página.",
+                        "STATUS: failed\nO executor anterior não retornou inventário de campos ou relatório de estado da página.",
                     ),
                     (
                         "ambiguous-submit",
@@ -314,7 +314,7 @@ class DuplicateApplicationExecutionGuardTests(unittest.TestCase):
                         "Empresa B",
                         "Cargo B",
                         json.dumps({"fit_assessment": {"decision": "apply"}}),
-                        "STATUS: uncertain\\nO envio pode ter sido realizado, mas não há confirmação.",
+                        "STATUS: uncertain\nO envio pode ter sido realizado, mas não há confirmação.",
                     ),
                 ],
             )
