@@ -230,5 +230,6 @@ Comandos para consultar o histórico:
 - É possível limitar a saída com `--log-limit 50`.
 
 Os logs não devem armazenar senhas, códigos OTP, tokens, cookies, chaves de API, e-mails ou telefones. O relatório completo da execução permanece no campo de estado já existente; a nova tabela grava apenas resumos e evidências sanitizadas.
+O histórico detalhado começa na primeira execução com esta versão. Tentativas anteriores não podem ser reconstruídas integralmente porque os eventos não eram persistidos; quando existir, o último relatório antigo continua disponível no registro atual da fila.
 
 O aprendizado nesta etapa é diagnóstico e cumulativo: identificar causas repetidas, relacioná-las ao portal/etapa e sugerir a próxima correção. Isso não autoriza o agente a alterar o próprio código, inventar soluções ou repetir automaticamente uma candidatura que falhou. Antes de nova tentativa, deve-se aplicar uma correção verificável e confirmar que a causa anterior foi resolvida. Estados `needs_intervention` e `needs_review` não são devolvidos automaticamente à fila pendente.
