@@ -360,9 +360,9 @@ A partir desta data, o repositório adota um fluxo Gitflow simplificado:
 
 - `main` é o produto estável/final. Não receberá merges de funcionalidades ou correções ainda em desenvolvimento.
 - `develop` é a branch de integração. Todas as funcionalidades, correções, testes e documentação em andamento entram nela por Pull Request.
-- Criar branches de trabalho a partir de `develop`, usando prefixos como `feature/*`, `fix/*), `docs/*) e `test/*`.
+- Criar branches de trabalho a partir de `develop`, usando prefixos como `feature/*`, `fix/*`, `docs/*` e `test/*`.
 - Abrir cada PR de trabalho com destino explícito a `develop`. Executar CI e corrigir falhas; após validação bem-sucedida, fazer o merge. Não deixar PR concluída aberta sem merge.
-- Não mesclar diretamente em `main) o trabalho normal de uma funcionalidade.
+- Não mesclar diretamente em `main` o trabalho normal de uma funcionalidade.
 - Quando um conjunto estiver concluído e validado, abrir uma PR de `develop` para `main`. Só então publicar a versão estável.
 - Se uma correção urgente precisar partir de `main`, usar uma branch `hotfix/*`; depois de validada e incorporada à `main`, integrar a mesma correção também em `develop` para evitar divergência.
 - Antes de cada PR, verificar branch-base, estado do CI e escopo do diff. O merge automático não substitui a validação; nunca mesclar CI vermelho ou conflitante.
@@ -372,5 +372,5 @@ A partir desta data, o repositório adota um fluxo Gitflow simplificado:
 
 - Branch `develop` criada a partir da `main` estável em 15/12/2026.
 - PR #13 (Stagehand keep-alive) foi redirecionada de `main` para `develop`, testada e mesclada em `develop`.
-- PR #12 (bloqueio de URLs duplicadas) já havia sido incorporada à `main) antes da adoção do Gitflow e, portanto, também está contida na nova `develop`.
-- A branch padrão do GitHub permanece `main), preservando-a como referência de produto estável. Novas PRs de desenvolvimento devem sempre indicar `develop` explicitamente como destino.
+- PR #12 (bloqueio de URLs duplicadas) já havia sido incorporada à `main` antes da adoção do Gitflow e, portanto, também está contida na nova `develop`.
+- A branch padrão do GitHub permanece `main`, preservando-a como referência de produto estável. Novas PRs de desenvolvimento devem sempre indicar `develop` explicitamente como destino.
