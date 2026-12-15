@@ -81,7 +81,7 @@ class ThinkingAgent:
             raise ValueError("Etapa de planejamento não permitida.")
 
         # Limita o contexto para controlar custo e evitar enviar relatórios enormes.
-        safe_observation = str(observation or "")[:12000]
+        safe_observation = str(observation or "")[:20000]
         safe_failures = [
             {
                 "portal_host": str(item.get("portal_host") or "")[:120],
@@ -102,7 +102,7 @@ class ThinkingAgent:
         }
         safe_candidate = {
             key: candidate_context.get(key)
-            for key in ("name", "city", "state", "country")
+            for key in ("name", "city", "state", "country", "professional_profile")
             if isinstance(candidate_context, dict) and candidate_context.get(key) is not None
         }
 
@@ -146,6 +146,23 @@ REGRAS DE DECISÃO:
   Decida uma única próxima interação state-changing, baseada no que a página
   realmente mostra. Se faltar contexto, peça ao executor uma inspeção somente
   de leitura antes de preencher ou clicar.
+- Quando houver STAGEHAND_PAGE_INVENTORY, use-o como inventário estruturado
+  dos campos visíveis: rótulo, tipo, obrigatoriedade, valor atual, opções e
+  erros. Relacione cada campo ao perfil profissional recebido em
+  professional_profile antes de autorizar o preenchimento.
+- Para perguntas abertas, formule respostas curtas, convincentes e
+  conservadoras com base em experiências e competências documentadas. Se não
+  houver experiência direta, use competências transferíveis, interesse ou
+  disposição para aprender, sem declarar fatos não documentados.
+- Não peça dados ao usuário e nunca transforme ausência de informação em
+  stop_for_human. Para campos factuais estruturados sem fonte (datas, empresas,
+  cargos, certificações ou anos), não fabrique valores: deixe em branco quando
+  possível e continue os demais campos. Se o portal bloquear o envio por um
+  campo factual obrigatório sem fonte, encerre apenas esta candidatura como
+  failed e permita que a fila prossiga.
+- O Pensador deve explicar no next_step qual campo pretende tratar e qual
+  resposta baseada no perfil recomenda, sem produzir código, seletores ou
+  comandos executáveis.
 - stop_closed somente com evidência explícita de vaga encerrada, expirada,
   removida ou não aceitando candidaturas. Inclua em evidence um trecho literal
   curto da observação que sustente isso.
