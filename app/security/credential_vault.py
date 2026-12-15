@@ -75,7 +75,23 @@ class CredentialVault:
     @classmethod
     def unlock_from_terminal(cls) -> "CredentialVault":
         path = VAULT_PATH
-        password = os.getenv("JOBHUNTER_VAULT_PASSWORD")
+        password = os.getenv("JOBHUNTER_VAULT_PASSWORD_FILE")
+        if password:
+            password_path = Path(password).expanduser()
+            if not password_path.is_absolute():
+                password_path = ROOT / password_path
+            password_path = password_path.resolve()
+            if not password_path.is_file():
+                raise FileNotFoundError(
+                    f"Arquivo local de desbloqueio do cofre não encontrado: {password_path}"
+                )
+            if os.name == "posix" and password_path.stat().st_mode & 0o077:
+                raise PermissionError(
+                    "O arquivo de desbloqueio precisa ter permissões 0600."
+                )
+            password = password_path.read_text(encoding="utf-8").strip()
+        else:
+            password = os.getenv("JOBHUNTER_VAULT_PASSWORD")
 
         if password:
             return cls(path, password)
@@ -145,6 +161,30 @@ class CredentialVault:
             if record:
                 return dict(record)
         return None
+
+    def get_default_candidates(self) -> dict[str, object] | None:
+        record = self.records.get("__candidate_defaults__")
+        if not record:
+            return None
+        username = str(record.get("username") or "")
+        passwords = record.get("passwords")
+        if not username or not isinstance(passwords, list):
+            return None
+        clean = [str(value) for value in passwords if isinstance(value, str) and value]
+        return {"username": username, "passwords": clean[:2]}
+
+    def save_default_candidates(self, username: str, passwords: list[str]) -> None:
+        clean = list(dict.fromkeys(value for value in passwords if value))
+        if not username or not clean:
+            raise ValueError("E-mail e ao menos uma senha são obrigatórios.")
+        if len(clean) > 2:
+            raise ValueError("O cofre aceita no máximo duas senhas candidatas.")
+        self.records["__candidate_defaults__"] = {
+            "username": username.strip(),
+            "passwords": clean,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self._persist()
 
     def save_for_host(self, host: str, username: str, password: str) -> None:
         if not username or not password:

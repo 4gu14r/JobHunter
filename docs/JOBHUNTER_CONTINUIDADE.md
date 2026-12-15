@@ -289,3 +289,44 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 - CAPTCHA continua pausando a mesma sessão para resolução manual; após a intervenção, o executor retoma sem reiniciar a candidatura.
 - O limite de ciclos e o timeout total continuam configuráveis pelas variáveis já existentes.
 - Esta alteração ainda precisa de execução dos testes no WSL e validação no Chromium. O ciclo curto instrui uma interação por rodada, mas a validação deve confirmar que o modelo não agrupa múltiplas ações dentro de uma única célula Python.
+
+
+## 16. Pensador integrado ao navegador e interpretação do perfil
+
+**Implementação em andamento na branch `feature/intelligent-profile-browser-agent` (dependente da base da PR #6).**
+
+### Perfil como fonte de verdade
+- `app/profile/field_interpreter.py` interpreta campos semânticos usando rótulo, atributo `name`, placeholder, autocomplete e contexto vizinho.
+- Nome completo é separado em primeiro nome e sobrenome. Campos explícitos do perfil têm prioridade; nomes compostos conhecidos, como João Vitor, são preservados.
+- `resolve_candidate_profile_field` é uma ferramenta do Browser Use. Campos desconhecidos não recebem valor por aproximação.
+- `match_candidate_location` compara cidade e estado simultaneamente com todas as opções do dropdown. Só retorna `matched` para correspondência única e exata. Brasília/DF não deve corresponder a Brasília de Minas/MG.
+- `match_candidate_city_options` trata cidade em dropdown separado, com comparação exata e rejeição de cidade parecida ou UF explicitamente divergente.
+- `match_candidate_state_options` trata formulários que exibem Estado/UF em um dropdown separado, aceitando somente uma correspondência única exata (por exemplo, DF/Distrito Federal).
+- Após preencher nome, sobrenome, e-mail e outros campos de perfil, o executor deve ler novamente o valor no Chromium e chamar `verify_candidate_profile_field`.
+- Após selecionar região combinada, deve chamar `verify_candidate_location`; para Cidade isolada, `verify_candidate_city`; para Estado/UF separado, `verify_candidate_state`. Só avançar quando o validador retornar `VALID`.
+
+### Pensador + Browser Use
+- O Pensador recebe a identidade/localidade canônica do perfil e a observação da página após cada ciclo curto do Browser Use.
+- A decisão de continuar exige uma próxima interação concreta em `next_step`; se ela estiver vazia, o Pensador interrompe com segurança.
+- O relatório do executor deve descrever URL atual, título, etapa, ação executada, resultado, campos/opções relevantes e erros de validação.
+- Browser Use 1.0.9 executa células Python persistentes. `max_steps=2` reserva uma célula de execução e a entrega final; o prompt limita cada ciclo a uma ação que altere a página. Isso não equivale a callback garantido depois de cada clique individual. Não afirmar controle por clique que a API não fornece.
+
+### Gmail e autenticação
+- O candidato autorizou expressamente a leitura do Gmail para códigos e links de verificação de contas de portais.
+- `find_email_verification_code` pesquisa mensagens recentes do remetente esperado e retorna somente um código provável, sem corpo completo.
+- `find_email_verification_link` retorna apenas um link HTTPS único de verificação ou redefinição de senha cujo remetente corresponde ao domínio informado; o destino também precisa pertencer à mesma família de domínio. Links ambíguos/genéricos ou redirecionadores externos não são abertos automaticamente.
+- O executor pode inserir o código no fluxo do mesmo portal ou abrir o link inequívoco e verificar o resultado no Chromium. Não pedir ao candidato para copiar o código se ele estiver no Gmail.
+- `app/email/gmail.py` usa escopo `gmail.modify`; se o token local ainda tiver apenas `gmail.readonly`, o OAuth solicitará nova autorização. Não apagar e-mails nem responder mensagens para cumprir a verificação.
+
+### Credenciais dos portais
+- `CredentialVault` armazena credenciais em arquivo local criptografado (Fernet/Scrypt), com permissões restritas.
+- `scripts/configure_portal_credentials.py` solicita e-mail e até duas senhas pelo terminal com entrada oculta. As senhas não devem ser enviadas pelo chat, registradas em logs ou commitadas.
+- Comando após atualizar o projeto: `python scripts/configure_portal_credentials.py`.
+- Para o timer systemd funcionar sem terminal, o script grava a senha-mestra em `data/security/vault_master.key` com permissões `0600` e adiciona apenas o caminho ao `.env`. Isso permite execução autônoma pelo mesmo usuário WSL; quem controla essa conta local também pode ler a chave. O diretório `data/` e `.env` estão ignorados pelo Git.
+- O executor tenta no máximo a credencial salva do portal e as duas senhas candidatas configuradas, sem repetir combinações; se necessário, faz uma única recuperação de senha. Senha aceita é salva no cofre por domínio.
+- Códigos de e-mail podem ser usados automaticamente; CAPTCHA, verificação humana, consentimento legal e fatos pessoais obrigatórios desconhecidos continuam sendo limites de segurança.
+
+### Testes adicionados
+- `tests/test_profile_field_interpreter.py`: nome composto, separação primeiro nome/sobrenome, campo desconhecido e desambiguação Brasília/DF.
+- `tests/test_credential_vault_candidates.py`: armazenamento criptografado e limite de duas senhas.
+- Executar `python -m pytest -q` e validar Chromium real antes de integrar/mesclar. Não considerar a implementação validada apenas por abrir a PR.

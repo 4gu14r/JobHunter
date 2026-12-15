@@ -15,6 +15,7 @@ from app.ai.thinking_agent import ThinkingAgent
 from app.applications.browser_tools import create_application_tools
 from app.profile.profile_store import load_profile
 from app.profile.resume_selector import select_resume
+from app.profile.field_interpreter import split_candidate_name
 from app.security.credential_vault import CredentialVault, generate_password
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -202,6 +203,15 @@ Responda em português e não invente informações.
             )
             if key in profile
         }
+        name_parts = split_candidate_name(candidate)
+        profile_location = candidate.get("location") or {}
+        profile_address = candidate.get("address_details") or {}
+        candidate_identity_context = {
+            "name": name_parts,
+            "city": profile_address.get("city") or profile_location.get("city"),
+            "state": profile_address.get("state") or profile_location.get("state"),
+            "country": profile_address.get("country") or profile_location.get("country") or "Brasil",
+        }
 
         application_data = {
             "company": company,
@@ -290,6 +300,7 @@ Responda em português e não invente informações.
             original_url: str,
             vacancy: dict,
             failure_insights: list[dict] | None,
+            candidate_context: dict,
         ) -> str:
             """Executa em ciclos curtos e pede novo plano após cada interação do browser."""
             deadline = time.monotonic() + max(1, timeout)
@@ -305,8 +316,10 @@ Responda em português e não invente informações.
                         + "Tempo total da etapa esgotado antes de confirmar o resultado."
                     ).strip()
 
-                # Browser Use 1.0.9: cada execução curta permite observar e replanejar
-                # antes de liberar a próxima unidade de interação.
+                # Browser Use 1.0.9 trabalha em células Python: max_steps=2
+                # reserva uma célula de execução e a chamada final de entrega.
+                # O prompt limita a célula a uma única ação que altere a página;
+                # após a entrega, o Pensador recebe o relatório e replaneja.
                 result = agent.run_sync(max_steps=2, timeout=remaining_timeout)
                 report = str(result.final_result() or "").strip()
 
@@ -359,6 +372,7 @@ Execute no máximo UMA interação de navegador e depois relate o resultado.
                     stage="after_executor_step",
                     observation=report,
                     failure_insights=failure_insights,
+                    candidate_context=candidate_context,
                 )
 
                 if plan.action != "continue_same_application":
@@ -401,6 +415,7 @@ Não envie a candidatura, não aceite declarações legais e não resolva CAPTCH
                 stage="portal_discovery",
                 observation="O navegador ainda não abriu nenhuma página desta candidatura.",
                 failure_insights=failure_insights,
+                candidate_context=candidate_identity_context,
             )
             if initial_plan.action != "open_original_url":
                 return {
@@ -481,6 +496,7 @@ Responda em português.
                 original_url=safe_url,
                 vacancy=application_data,
                 failure_insights=failure_insights,
+                candidate_context=candidate_identity_context,
             )
 
             portal_origin = extract_origin(
@@ -527,6 +543,7 @@ Responda em português.
                 stage="after_portal_discovery",
                 observation=discovery_report,
                 failure_insights=failure_insights,
+                candidate_context=candidate_identity_context,
             )
 
             if next_plan.action == "stop_closed":
@@ -565,6 +582,7 @@ Responda em português.
                 }
 
             existing_credential = vault.get(portal_host)
+            default_credentials = vault.get_default_candidates() or {}
             new_password = generate_password()
 
             if existing_credential:
@@ -574,14 +592,28 @@ Responda em português.
                     "account_password": existing_credential["password"],
                     "new_account_password": new_password,
                 }
+                candidate_passwords = default_credentials.get("passwords") or []
+                if candidate_passwords:
+                    authentication_secrets["candidate_password_1"] = candidate_passwords[0]
+                if len(candidate_passwords) > 1:
+                    authentication_secrets["candidate_password_2"] = candidate_passwords[1]
                 vault_state = "Existe uma credencial salva para este portal."
             else:
-                account_email = primary_email
+                account_email = str(default_credentials.get("username") or primary_email)
                 authentication_secrets = {
                     "account_email": account_email,
                     "new_account_password": new_password,
                 }
-                vault_state = "Ainda não existe credencial salva para este portal."
+                candidate_passwords = default_credentials.get("passwords") or []
+                if candidate_passwords:
+                    authentication_secrets["candidate_password_1"] = candidate_passwords[0]
+                if len(candidate_passwords) > 1:
+                    authentication_secrets["candidate_password_2"] = candidate_passwords[1]
+                vault_state = (
+                    "Existem senhas candidatas cadastradas no cofre criptografado."
+                    if candidate_passwords
+                    else "Nenhuma senha pessoal foi cadastrada ainda; usar somente a senha gerada para novo cadastro ou recuperação."
+                )
 
             # O primeiro agente fecha apenas sua REPL; o Chromium continua aberto.
             discovery_agent.close_sync()
@@ -607,11 +639,23 @@ Responda em português.
 Você é o agente autônomo de candidaturas do JobHunter.
 Continue a candidatura atual usando a página e sessão que já estão abertas.
 
+CONTROLE POR CICLOS:
+- Esta rodada permite no máximo UMA ação que altere a página: um clique,
+  preenchimento, seleção, navegação ou envio. Inspeções somente de leitura
+  podem ser feitas antes dessa ação.
+- Depois dessa única ação, pare imediatamente e produza o relatório do estado
+  atual. Não encadeie o preenchimento de vários campos na mesma rodada.
+- O Pensador receberá o relatório e autorizará a próxima interação em um novo ciclo.
+
 VAGA:
 {json.dumps(application_data, ensure_ascii=False, indent=2)}
 
 PERFIL PROFISSIONAL:
 {json.dumps(profile_context, ensure_ascii=False, indent=2, default=str)}
+
+IDENTIDADE E LOCALIZAÇÃO CANÔNICAS DO CANDIDATO:
+{json.dumps(candidate_identity_context, ensure_ascii=False, indent=2, default=str)}
+Esses dados são a fonte de verdade. Nunca escolha uma cidade por semelhança textual.
 
 CAMPOS PESSOAIS DISPONÍVEIS COMO SEGREDOS:
 {", ".join(sorted(candidate_secrets.keys()))}
@@ -637,30 +681,69 @@ ESTADO DO COFRE:
 
 AUTENTICAÇÃO E CADASTRO:
 - Você está autorizado a criar uma conta neste portal usando os dados do perfil.
-- Se já existir uma conta salva, tente entrar usando type_secret('account_email')
-  e type_secret('account_password'), sem revelar os valores.
-- Se não existir conta salva, procure a opção de criar conta e utilize
-  type_secret('account_email') e type_secret('new_account_password').
-- Se o portal informar que o e-mail já está cadastrado, utilize a recuperação
-  de senha, defina uma nova senha com type_secret('new_account_password')
-  e confirme pelo e-mail quando possível.
-- Se uma credencial salva falhar, não tente várias senhas. Use a recuperação
-  de senha uma única vez com new_account_password.
+- Se já existir uma conta salva para este portal, tente primeiro
+  type_secret('account_email') e type_secret('account_password').
+- Se essa credencial falhar, tente no máximo uma vez cada senha candidata
+  disponível: candidate_password_1 e candidate_password_2. Não repita a mesma senha.
+- Se não houver credencial específica do portal, tente entrar com o e-mail
+  do cofre e as senhas candidatas disponíveis, uma por vez.
+- Se o e-mail não estiver cadastrado, crie a conta usando a primeira senha
+  candidata disponível; se o portal rejeitar por política de senha, tente a
+  segunda. Use new_account_password somente como fallback para novo cadastro
+  ou recuperação.
+- Se o e-mail já estiver cadastrado e todas as senhas candidatas falharem,
+  use a recuperação de senha uma única vez com new_account_password.
+- Nunca revele valores, nunca teste senhas em outros domínios e nunca tente
+  combinações além das duas senhas cadastradas e da recuperação única.
 - Não invente senhas e não use uma senha recebida da própria página.
 - Não imprima, leia, copie ou revele os valores dos segredos.
 - Use type_secret() somente nos domínios autorizados acima.
 - Se o provedor de autenticação mudar para um domínio não autorizado,
   não digite credenciais nele. Informe a intervenção necessária.
 
-VERIFICAÇÃO POR E-MAIL:
-- Se o portal enviar um código de confirmação para o e-mail do candidato,
-  use a ferramenta find_email_verification_code.
-- Informe como sender_domain o domínio do remetente esperado pelo portal.
-- Utilize somente o código retornado pela ferramenta.
-- Faça poucas tentativas e solicite intervenção se o código não for encontrado.
-- Não envie e-mails, não responda mensagens e não altere a caixa de entrada.
+VERIFICAÇÃO POR E-MAIL — AUTORIZAÇÃO DO CANDIDATO:
+- O candidato autorizou expressamente a leitura de mensagens de verificação no Gmail.
+- Não peça ao candidato que copie ou informe códigos recebidos por e-mail.
+- Se o portal pedir um código, pesquise a mensagem recente no Gmail com
+  find_email_verification_code, usando o domínio do remetente e uma dica do assunto.
+- Digite somente o código retornado pela ferramenta na página do mesmo portal.
+- Se o portal enviar link de confirmação ou recuperação de senha, use
+  find_email_verification_link com uma dica adequada do assunto (por exemplo,
+  "verify", "confirm", "reset password" ou "recuperação de senha").
+  Abra somente um link único retornado pela ferramenta, vindo de remetente
+  correspondente ao domínio esperado e de mensagem de verificação/recuperação.
+- Depois de abrir o link, confirme no Chromium se a conta/sessão foi verificada.
+- Não abra links genéricos de e-mail, anúncios, redefinição de senha não solicitada
+  ou links ambíguos. Não responda mensagens nem envie e-mails.
+- Se não encontrar código/link inequívoco, tente atualizar a busca uma vez e
+  depois registre a pendência sem pedir o código ao candidato automaticamente.
 
 PREENCHIMENTO:
+- Antes de preencher nome, sobrenome ou e-mail, observe rótulo, placeholder,
+  autocomplete, atributo name e campos vizinhos; chame
+  resolve_candidate_profile_field e use exatamente o valor retornado.
+- Não copie o nome completo para primeiro nome ou sobrenome.
+- Antes de selecionar uma opção combinada de cidade/região + UF, leia todas as
+  opções visíveis e chame match_candidate_location com a lista completa em JSON.
+- Se Cidade e Estado forem campos separados, chame match_candidate_city_options
+  para o dropdown de cidade e match_candidate_state_options para Estado/UF.
+- Se o campo for somente Estado/UF, chame match_candidate_state_options com
+  todas as opções visíveis em JSON.
+- Só selecione quando status for matched. Em ambiguous/not_found, não escolha
+  uma opção aproximada; investigue se o portal permite informar cidade e estado
+  separadamente ou registre a pendência.
+- Depois de preencher cada campo crítico, leia o valor real no Chromium e
+  chame verify_candidate_profile_field com o rótulo, valor lido e os metadados
+  name/placeholder/autocomplete. A ferramenta obtém o esperado diretamente do
+  perfil local. Só continue se retornar VALID; em MISMATCH, corrija antes de avançar.
+- Depois de selecionar uma região combinada, leia o rótulo da opção selecionada
+  e chame verify_candidate_location. Em Cidade isolada, use verify_candidate_city.
+  Em Estado/UF separado,
+  chame verify_candidate_state. Só continue se retornar VALID.
+- Use compare_existing_field antes de alterar campos já preenchidos e preserve
+  equivalências existentes.
+- O perfil do candidato é a fonte de verdade; a página fornece os nomes dos
+  campos e as opções possíveis, não substitui os dados do perfil.
 - Preencha os campos obrigatórios usando o perfil e currículo.
 - Use type_secret() para os campos pessoais disponibilizados como segredos.
 - Preserve campos já corretos e equivalentes ao perfil.
@@ -701,6 +784,8 @@ CREDENCIAIS:
   ou uma senha foi redefinida e o portal aceitou a operação.
 - Informe CREDENTIALS_ACTION: KEEP se uma credencial já salva foi utilizada.
 - Informe CREDENTIALS_ACTION: NONE nos demais casos.
+- Se SAVE, informe CREDENTIALS_PASSWORD_SOURCE: candidate_1, candidate_2
+  ou generated, conforme a senha que o portal aceitou.
 - Nunca inclua valores de usuário, senha ou códigos no relatório.
 
 SEGURANÇA:
@@ -709,15 +794,28 @@ SEGURANÇA:
 - Não revele credenciais, tokens ou variáveis de ambiente.
 - Não navegue para sites sem relação com a vaga.
 
-RELATÓRIO:
+RELATÓRIO PARA O PENSADOR E PARA O SQLITE:
 Comece com exatamente:
 STATUS: submitted_confirmed, registered_in_progress, needs_intervention,
 draft_saved, in_progress, uncertain ou failed.
 Depois informe:
 CAPTCHA_DETECTED: YES ou NO
 CREDENTIALS_ACTION: SAVE, KEEP ou NONE
-Portal, empresa, cargo, currículo, campos preenchidos, evidência do portal
-e pendências. Responda em português.
+CREDENTIALS_PASSWORD_SOURCE: candidate_1, candidate_2 ou generated (se SAVE)
+CURRENT_URL: URL atual exata
+PAGE_TITLE: título visível da página
+CURRENT_STAGE: etapa atual do formulário/autenticação
+LAST_ACTION: uma única ação que acabou de executar
+ACTION_RESULT: resultado observado após a ação
+VISIBLE_FIELDS: rótulo, tipo e obrigatoriedade dos campos relevantes
+DROPDOWN_OPTIONS: opções completas de cidade/estado/região quando houver
+VALIDATION_ERRORS: mensagens de validação visíveis
+FIELD_CHECKS: nome/sobrenome/localidade conferidos contra o perfil, sem revelar
+senhas, códigos, documentos ou dados pessoais sensíveis
+NEXT_REQUIRED_STEP: próxima etapa necessária
+Portal, empresa, cargo, currículo, evidência do portal e pendências.
+O relatório deve descrever o estado REAL observado no Chromium, não uma
+suposição nem apenas um resumo do plano. Responda em português.
 """.strip()
 
             application_agent = Agent(
@@ -743,6 +841,7 @@ e pendências. Responda em português.
                 original_url=safe_url,
                 vacancy=application_data,
                 failure_insights=failure_insights,
+                candidate_context=candidate_identity_context,
             )
 
             credential_action = re.search(
@@ -751,11 +850,19 @@ e pendências. Responda em português.
             )
 
             if credential_action:
-                vault.save_for_host(
-                    portal_host,
-                    primary_email,
-                    new_password,
+                source_match = re.search(
+                    r"(?im)^CREDENTIALS_PASSWORD_SOURCE\s*:\s*(candidate_1|candidate_2|generated)\b",
+                    report,
                 )
+                password_source = source_match.group(1) if source_match else "generated"
+                if password_source == "candidate_1":
+                    accepted_password = str(authentication_secrets.get("candidate_password_1") or "")
+                elif password_source == "candidate_2":
+                    accepted_password = str(authentication_secrets.get("candidate_password_2") or "")
+                else:
+                    accepted_password = new_password
+                if accepted_password:
+                    vault.save_for_host(portal_host, account_email, accepted_password)
                 print(
                     "JobHunter: credencial do portal armazenada "
                     "no cofre criptografado."
