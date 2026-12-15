@@ -1,0 +1,3 @@
+# Ambiente isolado: Stagehand 4.x exige websockets 16.x.
+# Não instalar no .venv principal, que mantém Browser Use 1.0.9/websockets 15.0.1.
+stagehand==4.5.0
