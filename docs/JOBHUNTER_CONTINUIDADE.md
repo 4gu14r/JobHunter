@@ -458,6 +458,6 @@ A partir desta data, o repositório adota um fluxo Gitflow simplificado:
 
 - A limpeza da Lixeira é exclusiva para e-mails classificados como oportunidades reais de emprego (`is_job_opportunity = 1`), independentemente de a vaga ser aprovada, rejeitada ou ficar em revisão na triagem de perfil.
 - Promoções, newsletters, mensagens pessoais, compras, autenticação e demais mensagens sem vaga devem permanecer fora da Lixeira.
-- `trash_status = 'not_required'` representa mensagens que não podem ser movidas para a Lixeira. A fila de novas tentativas inclui somente oportunidades.
+- `trash_status = 'not_required'` representa mensagens novas que não podem ser movidas para a Lixeira; registros não relacionados a vagas encontrados em migrações antigas usam `pending_restore` até a consulta do Gmail. A fila de novas tentativas inclui somente oportunidades.
 - `--repair-processed-email-trash` confere oportunidades e restaura à Caixa de Entrada mensagens não relacionadas a vagas que a versão anterior tenha movido para a Lixeira. A restauração só é concluída após confirmar no Gmail a etiqueta `INBOX` e a ausência de `TRASH`.
 - Mensagens não identificadas como oportunidades são preservadas por segurança; não são descartadas apenas por terem sido filtradas localmente ou classificadas como não-vaga.
