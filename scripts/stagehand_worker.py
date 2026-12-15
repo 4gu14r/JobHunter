@@ -44,6 +44,10 @@ async def launch(user_data_dir: Path) -> None:
             "headless": False,
             "user_data_dir": str(user_data_dir),
             "preserve_user_data_dir": True,
+            # O worker termina após devolver o endpoint CDP. Sem keep_alive,
+            # o watchdog do Stagehand encerra o Chromium quando este processo
+            # sai, deixando o Browser Use com um CDP_URL que recusa conexão.
+            "keep_alive": True,
         }
         executable = chromium_executable()
         if executable:
