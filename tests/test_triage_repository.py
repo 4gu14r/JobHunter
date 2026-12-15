@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -68,6 +69,37 @@ class TriageRepositoryTests(unittest.TestCase):
             limit=5,
         )
         self.assertEqual(events[0]["reason_code"], "profile_fit_rejected")
+
+    def test_existing_database_receives_trash_status_column(self):
+        db_path = Path(self.temp_dir.name) / "legacy.sqlite3"
+        with sqlite3.connect(db_path) as connection:
+            connection.execute("""
+                CREATE TABLE processed_emails (
+                    message_id TEXT PRIMARY KEY,
+                    thread_id TEXT,
+                    sender TEXT,
+                    subject TEXT,
+                    email_date TEXT,
+                    analyzed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    is_job_opportunity INTEGER NOT NULL,
+                    confidence INTEGER,
+                    result_json TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                INSERT INTO processed_emails (
+                    message_id, is_job_opportunity, result_json
+                ) VALUES ('legacy-email', 0, '{}')
+            """)
+
+        migrated = JobHunterRepository(db_path)
+        self.assertEqual(migrated.pending_email_trash(), [])
+        with migrated._connect() as connection:
+            row = connection.execute(
+                "SELECT trash_status FROM processed_emails WHERE message_id = ?",
+                ("legacy-email",),
+            ).fetchone()
+        self.assertEqual(row["trash_status"], "not_applicable")
 
     def test_email_trash_is_pending_until_gmail_confirms_success(self):
         self._process("trash-email", {
