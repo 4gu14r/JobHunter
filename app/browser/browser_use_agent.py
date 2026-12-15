@@ -367,7 +367,7 @@ Execute no máximo UMA interação de navegador e depois relate o resultado.
 
                 field_inventory = stagehand_inspector.inspect_fields(cdp_url)
                 if field_inventory.get("available"):
-                    report += "\\nSTAGEHAND_PAGE_INVENTORY: " + json.dumps(
+                    report += "\nSTAGEHAND_PAGE_INVENTORY: " + json.dumps(
                         field_inventory.get("inventory", {}),
                         ensure_ascii=False,
                         default=str,
