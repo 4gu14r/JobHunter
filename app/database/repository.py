@@ -1112,6 +1112,70 @@ class JobHunterRepository:
 
             return self._standalone_application_status(connection, target)
 
+    def blocking_status_for_vacancy(
+        self,
+        application_url: str,
+        *,
+        company: str,
+        position: str,
+        exclude_message_id: str | None = None,
+    ) -> str | None:
+        """Bloqueia repetição por URL e por identidade empresa+cargo nos históricos legados."""
+        url_status = self.blocking_status_for_url(
+            application_url,
+            exclude_message_id=exclude_message_id,
+        )
+        if url_status is not None:
+            return url_status
+
+        import unicodedata
+
+        def normalize(value: Any) -> str:
+            text = unicodedata.normalize("NFKD", str(value or ""))
+            text = "".join(char for char in text if not unicodedata.combining(char))
+            return " ".join(text.casefold().split())
+
+        target_company = normalize(company)
+        target_position = normalize(position)
+        if not target_company or not target_position:
+            return None
+
+        with self._connect() as connection:
+            tables = {
+                row["name"]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+
+            for table in ("application_runs", "application_progress"):
+                if table not in tables:
+                    continue
+
+                columns = {
+                    row["name"]
+                    for row in connection.execute(f'PRAGMA table_info("{table}")')
+                }
+                if not {"company", "position"}.issubset(columns):
+                    continue
+
+                selected = ["company", "position"]
+                if "status" in columns:
+                    selected.append("status")
+                rows = connection.execute(
+                    f'SELECT {", ".join(selected)} FROM "{table}"'
+                ).fetchall()
+
+                for row in rows:
+                    if (
+                        normalize(row["company"]) == target_company
+                        and normalize(row["position"]) == target_position
+                    ):
+                        status = row["status"] if "status" in selected else None
+                        return str(status or "previously_recorded")
+
+        return None
+
     def application_stats(self) -> dict[str, int]:
         with self._connect() as connection:
             rows = connection.execute("""
