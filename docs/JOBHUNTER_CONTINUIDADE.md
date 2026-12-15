@@ -280,3 +280,12 @@ O módulo `app/ai/thinking_agent.py` separa planejamento e execução:
 A integração inicial acontece em `BrowserUseAgent.apply_to_vacancy`: o pensador autoriza a abertura do link original e reavalia o relatório da descoberta antes de permitir a etapa de autenticação/preenchimento. Esta é a primeira camada do ciclo pensador → executor; ainda não representa planejamento independente após cada clique ou cada campo do formulário.
 
 Testes unitários do contrato e das decisões do pensador ficam em `tests/test_thinking_agent.py`. Eles usam Gemini simulado e não abrem navegador nem enviam candidaturas.
+
+
+## Atualização — adaptador universal ATS e Empregare
+
+- O módulo `app/applications/universal_ats_adapter.py` fornece regras comuns para portais ATS e guardrails específicos do Empregare.
+- O domínio Empregare é reconhecido e a URL completa da página do portal é capturada durante a descoberta para recalcular as instruções antes de autenticar/preencher.
+- Páginas genéricas do Empregare não são confundidas com uma vaga. Se for necessário pesquisar a partir delas, o executor deve usar cargo + empresa (+ localidade quando disponível), validar uma correspondência única e nunca pesquisar apenas o nome da empresa.
+- A recuperação de senha e autenticação permanecem no fluxo de credenciais já existente; cliques sem mudança observável não são repetidos.
+- A correção ainda precisa ser validada no Chromium com o fluxo Sicoob/Empregare real, sem submeter uma candidatura duplicada. Testes automatizados/compilação também precisam passar.
