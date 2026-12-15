@@ -108,7 +108,7 @@ class TrashReconciliationTests(unittest.TestCase):
 
             self.assertEqual(
                 [(row["message_id"], row["trash_status"]) for row in rows],
-                [("old-filter", "not_required"), ("old-gemini", "pending")],
+                [("old-filter", "pending_restore"), ("old-gemini", "pending")],
             )
 
     def test_repair_trashes_only_vacancies_and_restores_non_vacancies(self):
