@@ -86,6 +86,29 @@ class ThinkingAgentTests(unittest.TestCase):
 
         self.assertEqual(plan.action, "stop_closed")
 
+    def test_includes_sqlite_failure_insights_as_diagnostic_context(self):
+        self.gemini.generate_text.return_value = (
+            '{"stage":"portal_discovery","action":"open_original_url",'
+            '"original_url":"https://jobs.example.com/vaga/123",'
+            '"reason":"Abrir o link original.","evidence":"",'
+            '"max_navigation_hops":6}'
+        )
+        self.agent.plan_next_step(
+            original_url=self.url,
+            vacancy=self.vacancy,
+            stage="portal_discovery",
+            observation="Página ainda não aberta.",
+            failure_insights=[{
+                "portal_host": "jobs.example.com",
+                "reason_code": "selector_not_found",
+                "occurrences": 3,
+                "suggested_action": "Reavaliar o seletor do botão de candidatura.",
+            }],
+        )
+        prompt = self.gemini.generate_text.call_args.args[0]
+        self.assertIn("selector_not_found", prompt)
+        self.assertIn("jobs.example.com", prompt)
+
     def test_invalid_action_is_rejected_by_schema(self):
         with self.assertRaises(ValidationError):
             ThinkingPlan.model_validate({

@@ -155,7 +155,12 @@ Responda em português e não invente informações.
 
         return str(report)
 
-    def apply_to_vacancy(self, url: str, vacancy: dict) -> dict[str, str]:
+    def apply_to_vacancy(
+        self,
+        url: str,
+        vacancy: dict,
+        failure_insights: list[dict] | None = None,
+    ) -> dict[str, str]:
         """Executa candidatura com cadastro/login autônomos e pausa humana para CAPTCHA."""
         import sys
 
@@ -330,6 +335,7 @@ Continue a candidatura respeitando todas as regras anteriores.
                 vacancy=application_data,
                 stage="portal_discovery",
                 observation="O navegador ainda não abriu nenhuma página desta candidatura.",
+                failure_insights=failure_insights,
             )
             if initial_plan.action != "open_original_url":
                 return {
@@ -451,6 +457,7 @@ Responda em português.
                 vacancy=application_data,
                 stage="after_portal_discovery",
                 observation=discovery_report,
+                failure_insights=failure_insights,
             )
 
             if next_plan.action == "stop_closed":

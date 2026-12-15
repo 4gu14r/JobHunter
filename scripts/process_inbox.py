@@ -109,9 +109,13 @@ def process_pending_applications(repository, limit: int = 1) -> None:
         try:
             if agent is None:
                 agent = BrowserUseAgent()
+            # O pensador recebe padrões agregados do SQLite para evitar repetir
+            # estratégias que já falharam neste portal.
+            failure_insights = repository.application_failure_insights(limit=10)
             outcome = agent.apply_to_vacancy(
                 item["application_url"],
                 item["result"],
+                failure_insights=failure_insights,
             )
             status = outcome.get("status", "uncertain")
             report = outcome.get("report", "")

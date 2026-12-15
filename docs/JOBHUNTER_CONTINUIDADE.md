@@ -13,8 +13,8 @@ O fluxo desejado é:
 2. Identificar e extrair uma ou mais vagas de cada e-mail, seus links e informações.
 3. Usar Gemini para analisar cada vaga, comparar com o perfil/CV e decidir se é uma oportunidade compatível.
 4. Registrar e controlar cada oportunidade individualmente no SQLite, evitando duplicidades.
-5. Abrir o link da vaga no LinkedIn primeiro, validar que o anúncio corresponde à vaga recebida e verificar se continua disponível.
-6. Acionar a candidatura no LinkedIn. Se o processo for externo, seguir o link para o portal da empresa (Senior, Gupy, InfoJobs etc.). Se for Easy Apply, preencher no próprio LinkedIn.
+5. Abrir o link original da oportunidade recebido no e-mail, validar que corresponde à vaga e verificar se continua disponível.
+6. Seguir o caminho real indicado pelo link. O destino pode ser LinkedIn, portal da empresa ou ATS (Senior, Gupy, Workday, Empregare etc.); LinkedIn não é uma etapa obrigatória.
 7. Usar o adaptador do portal para preencher os campos, preservar dados existentes e concluir a candidatura.
 8. Verificar o resultado no portal e registrar o estado verdadeiro no SQLite.
 9. Continuar com a próxima vaga da fila, sem refazer candidaturas já concluídas ou perder as demais por causa de uma pendência isolada.
@@ -150,7 +150,7 @@ Não reiniciar o trabalho do zero. Não criar nova candidatura G4F. Prosseguir n
 
 Ao abrir uma nova conversa, anexar este arquivo e dizer:
 
-> “Vamos continuar o JobHunter a partir deste documento. Leia o estado e siga os próximos passos, mantendo o objetivo simples: receber o e-mail, entrar no LinkedIn, acessar o portal e enviar a candidatura. Não crie soluções temporárias como substituto das correções permanentes.”
+> “Vamos continuar o JobHunter a partir deste documento. Leia o estado e siga os próximos passos, mantendo o objetivo simples: receber o e-mail, abrir o link original da vaga, seguir o destino real até o ATS/portal, preparar a candidatura e registrar o resultado. O LinkedIn é um destino possível, não uma etapa obrigatória. Não crie soluções temporárias como substituto das correções permanentes.”
 
 
 ## REGRA DE NAVEGAÇÃO DINÂMICA — DEFINIÇÃO OFICIAL
@@ -275,6 +275,7 @@ O módulo `app/ai/thinking_agent.py` separa planejamento e execução:
 - Para classificar vaga encerrada ou intervenção humana, exige evidência literal presente no relatório do executor.
 - Resposta inválida, URL alterada, ação desconhecida ou falta de evidência resulta em modo seguro, sem busca alternativa.
 - O pensador não recebe ferramentas de navegador e não produz código, seletores ou comandos executáveis. O Browser Use continua sendo o executor.
+- O pensador recebe os padrões agregados de falhas já registrados no SQLite (`portal_host`, `reason_code`, ocorrências e próxima ação) como contexto diagnóstico limitado; não altera o código nem repete automaticamente candidaturas.
 
 A integração inicial acontece em `BrowserUseAgent.apply_to_vacancy`: o pensador autoriza a abertura do link original e reavalia o relatório da descoberta antes de permitir a etapa de autenticação/preenchimento. Esta é a primeira camada do ciclo pensador → executor; ainda não representa planejamento independente após cada clique ou cada campo do formulário.
 
