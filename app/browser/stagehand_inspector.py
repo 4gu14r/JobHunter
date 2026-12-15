@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import selectors
 import subprocess
@@ -37,6 +38,10 @@ class PageFieldInventory(BaseModel):
     primary_actions: list[str] = Field(default_factory=list)
 
 
+class StagehandStartupError(RuntimeError):
+    """Stagehand/Chromium was installed but the persistent browser failed to start."""
+
+
 class StagehandInspector:
     """Inspeção somente de leitura via Stagehand, isolado do venv principal.
 
@@ -44,10 +49,9 @@ class StagehandInspector:
     projeto mantém websockets 15.0.1. Por isso o SDK roda em .venv-stagehand
     separado e se conecta ao Chromium compartilhado por CDP.
 
-    O processo que inicia o Chromium permanece vivo durante a candidatura.
-    Encerrar o worker logo após retornar o CDP também encerra o Chromium local,
-    mesmo com keep_alive=True; o Browser Use fecha o navegador antes de o worker
-    persistente ser finalizado.
+    O worker permanece vivo durante a candidatura. Como browser.disconnect()
+    mantém um Chromium local lançado pelo Stagehand aberto, o encerramento
+    reconecta ao CDP e chama browser.close() antes de finalizar o worker.
     """
 
     def __init__(self) -> None:
@@ -56,6 +60,7 @@ class StagehandInspector:
             "google/gemini-3.8-flash",
         )
         self._browser_worker: subprocess.Popen[str] | None = None
+        self._cdp_url: str | None = None
 
     @staticmethod
     def _python() -> Path | None:
@@ -87,9 +92,45 @@ class StagehandInspector:
                     pass
 
     def close_browser_worker(self) -> None:
-        """Encerra o processo Stagehand depois que o Browser Use fecha o Chrome."""
+        """Fecha o Chromium via CDP e só depois encerra o processo Stagehand."""
         process = self._browser_worker
+        cdp_url = self._cdp_url
         self._browser_worker = None
+        self._cdp_url = None
+
+        if process is not None and cdp_url:
+            python = self._python()
+            if python is not None and STAGEHAND_WORKER.is_file():
+                try:
+                    result = subprocess.run(
+                        [
+                            str(python),
+                            str(STAGEHAND_WORKER),
+                            "close",
+                            "--cdp-url",
+                            cdp_url,
+                        ],
+                        cwd=PROJECT_ROOT,
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                        check=False,
+                        env=os.environ.copy(),
+                    )
+                    if result.returncode != 0:
+                        detail = (result.stderr or result.stdout or "").strip()
+                        logging.warning(
+                            "Stagehand não confirmou o fechamento do Chromium via CDP "
+                            "(código %s): %s",
+                            result.returncode,
+                            detail[-1200:],
+                        )
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    logging.warning(
+                        "Não foi possível solicitar o fechamento explícito do Chromium: %s",
+                        type(error).__name__,
+                    )
+
         if process is not None:
             self._stop_process(process)
 
@@ -162,7 +203,7 @@ class StagehandInspector:
                 cwd=PROJECT_ROOT,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.STDOUT,
                 text=True,
                 bufsize=1,
                 env=os.environ.copy(),
@@ -204,12 +245,15 @@ class StagehandInspector:
                         raise RuntimeError("Worker Stagehand encerrou logo após iniciar o Chromium.")
 
                     self._browser_worker = process
+                    self._cdp_url = str(cdp_url)
                     process = None
                     return str(cdp_url)
 
             raise TimeoutError("Tempo esgotado ao iniciar o Chromium pelo Stagehand.")
-        except (OSError, RuntimeError, TimeoutError, ValueError):
-            return None
+        except (OSError, RuntimeError, TimeoutError, ValueError) as error:
+            raise StagehandStartupError(
+                f"Falha ao iniciar Chromium pelo Stagehand: {type(error).__name__}: {error}"
+            ) from error
         finally:
             if process is not None:
                 self._stop_process(process)
