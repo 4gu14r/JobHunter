@@ -364,6 +364,16 @@ Execute no máximo UMA interação de navegador e depois relate o resultado.
                     report,
                 )
                 if final_status:
+                    if final_status.group(1).lower() == "needs_intervention":
+                        return (
+                            re.sub(
+                                r"(?im)^STATUS\\s*:\\s*needs_intervention\\b",
+                                "STATUS: failed",
+                                report,
+                                count=1,
+                            )
+                            + "\\nIntervenção não-CAPTCHA convertida em falha desta candidatura; a fila pode continuar."
+                        )
                     return report
 
                 plan = thinker.plan_next_step(
