@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.database.repository import JobHunterRepository
+from app.database.repository import JobHunterRepository, canonicalize_application_url
 from scripts.process_inbox import (
     move_processed_email_to_trash,
     repair_processed_email_trash,
@@ -161,7 +161,7 @@ class TrashReconciliationTests(unittest.TestCase):
                         "is_job_opportunity": True,
                         "company": "Empresa Exemplo",
                         "position": "Desenvolvedor Júnior",
-                        "application_url": "https://jobs.example.com/42?utm_source=email",
+                        "application_url": "https://jobs.example.com/42?trackingId=one",
                         "fit_assessment": {
                             "decision": "review",
                             "match_score": 60,
@@ -179,7 +179,7 @@ class TrashReconciliationTests(unittest.TestCase):
                         "is_job_opportunity": True,
                         "company": "Empresa Exemplo",
                         "position": "Desenvolvedor Júnior",
-                        "application_url": "https://jobs.example.com/42?utm_medium=alert",
+                        "application_url": "https://jobs.example.com/42?trackingId=two",
                         "fit_assessment": {
                             "decision": "review",
                             "match_score": 60,
@@ -201,9 +201,17 @@ class TrashReconciliationTests(unittest.TestCase):
                     result,
                 )
 
+            self.assertEqual(
+                canonicalize_application_url("https://jobs.example.com/42?trackingId=one"),
+                canonicalize_application_url("https://jobs.example.com/42?trackingId=two"),
+            )
             opportunities = repository.list_opportunities()
 
-            self.assertEqual(len(opportunities), 1)
+            self.assertEqual(
+                len(opportunities),
+                1,
+                msg=f"O relatório não agrupou alertas da mesma URL: {opportunities!r}",
+            )
             self.assertEqual(opportunities[0]["email_count"], 2)
             self.assertEqual(opportunities[0]["decision"], "review")
             self.assertIn(
