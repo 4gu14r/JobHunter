@@ -382,8 +382,8 @@ def process_pending_applications(repository, limit: int = 1) -> None:
         )
         if prior_status is not None:
             duplicate_report = (
-                "STATUS: needs_review\\n"
-                "DUPLICATE_APPLICATION_URL: YES\\n"
+                "STATUS: needs_review\n"
+                "DUPLICATE_APPLICATION_URL: YES\n"
                 "Já existe registro anterior para esta vaga/URL "
                 f"(status: {prior_status}). Nenhuma ação de navegador foi iniciada."
             )
@@ -406,7 +406,7 @@ def process_pending_applications(repository, limit: int = 1) -> None:
                 message_id,
                 "needs_review",
                 report=(
-                    "STATUS: needs_review\\n"
+                    "STATUS: needs_review\n"
                     "A vaga não possui aprovação válida da etapa 5. "
                     "Nenhum navegador foi iniciado."
                 ),
@@ -424,7 +424,7 @@ def process_pending_applications(repository, limit: int = 1) -> None:
                 message_id,
                 "needs_review",
                 report=(
-                    "STATUS: needs_review\\n"
+                    "STATUS: needs_review\n"
                     "A oportunidade não possui link de candidatura. "
                     "Nenhum navegador foi iniciado."
                 ),
@@ -494,7 +494,7 @@ def process_pending_applications(repository, limit: int = 1) -> None:
                 message_id,
                 "failed",
                 report=(
-                    "STATUS: failed\\n"
+                    "STATUS: failed\n"
                     "A execução do navegador falhou antes de confirmar o resultado."
                 ),
                 error=f"{type(error).__name__}: falha técnica na execução local.",
@@ -937,7 +937,7 @@ def main():
                 recovered_opportunities,
             )
         process_pending_applications(repository, limit=args.application_limit)
-        print("\\nEstados finais da fila:", repository.application_stats())
+        print("\nEstados finais da fila:", repository.application_stats())
         return
 
     if args.repair_processed_email_trash:
