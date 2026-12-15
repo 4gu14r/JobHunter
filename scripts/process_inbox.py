@@ -75,7 +75,7 @@ def local_filter_result(reason):
     }
 
 
-def process_pending_applications(repository, limit: int = 100) -> None:
+def process_pending_applications(repository, limit: int = 1) -> None:
     """Apply queued vacancies one at a time; never replay interrupted submissions."""
     from app.browser.browser_use_agent import BrowserUseAgent
 
@@ -98,7 +98,13 @@ def process_pending_applications(repository, limit: int = 100) -> None:
         position = item.get("position") or "Cargo não identificado"
 
         logging.info("Iniciando candidatura: %s | %s", company, position)
-        repository.mark_application_processing(message_id)
+        if not repository.mark_application_processing(message_id):
+            logging.warning(
+                "Candidatura %s não foi assumida por este worker; ignorando.",
+                message_id,
+            )
+            processed += 1
+            continue
 
         try:
             if agent is None:
@@ -133,7 +139,7 @@ def process_pending_applications(repository, limit: int = 100) -> None:
     logging.info("Estado da fila de candidaturas: %s", repository.application_stats())
 
 
-def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled=False, application_limit=100):
+def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled=False, application_limit=1):
     recovered = repository.recover_interrupted()
 
     if recovered:
@@ -283,8 +289,24 @@ def main():
     parser.add_argument(
         "--application-limit",
         type=int,
-        default=100,
+        default=1,
         help="Máximo de candidaturas por ciclo (padrão: 1).",
+    )
+    parser.add_argument(
+        "--show-application-logs",
+        action="store_true",
+        help="Mostra o histórico de eventos das candidaturas no SQLite.",
+    )
+    parser.add_argument(
+        "--show-failure-insights",
+        action="store_true",
+        help="Agrupa erros e intervenções recorrentes por portal e motivo.",
+    )
+    parser.add_argument(
+        "--log-limit",
+        type=int,
+        default=30,
+        help="Quantidade máxima de eventos exibidos (padrão: 30).",
     )
 
     args = parser.parse_args()
@@ -297,6 +319,54 @@ def main():
 
     if args.application_limit < 1:
         parser.error("--application-limit deve ser maior que zero.")
+    if args.log_limit < 1:
+        parser.error("--log-limit deve ser maior que zero.")
+
+    if args.show_application_logs or args.show_failure_insights:
+        repository = JobHunterRepository()
+
+        if args.show_application_logs:
+            events = repository.list_application_logs(limit=args.log_limit)
+            print("\n=== HISTÓRICO DE CANDIDATURAS ===")
+            if not events:
+                print("Ainda não existem eventos registrados.")
+            for event in events:
+                print(
+                    f"[{event['created_at']}] {event['company'] or 'Empresa desconhecida'}"
+                    f" | {event['position'] or 'Cargo desconhecido'}"
+                )
+                print(
+                    f"  Resultado: {event['status']} | Etapa: {event['stage']}"
+                    f" | Código: {event['reason_code']}"
+                )
+                print(f"  Motivo: {event['reason']}")
+                if event["portal_host"]:
+                    print(f"  Portal: {event['portal_host']}")
+                if event["error_type"]:
+                    print(f"  Erro técnico: {event['error_type']}")
+                if event["error_message"]:
+                    print(f"  Detalhe: {event['error_message']}")
+                if event["evidence"]:
+                    print(f"  Evidência: {event['evidence']}")
+                if event["suggested_action"]:
+                    print(f"  Próxima ação: {event['suggested_action']}")
+                print()
+
+        if args.show_failure_insights:
+            insights = repository.application_failure_insights(limit=args.log_limit)
+            print("\n=== PADRÕES DE FALHA / INTERVENÇÃO ===")
+            if not insights:
+                print("Ainda não existem falhas ou intervenções registradas.")
+            for insight in insights:
+                portal = insight["portal_host"] or "portal não identificado"
+                print(
+                    f"{portal} | {insight['reason_code']} | "
+                    f"{insight['occurrences']} ocorrência(s) | "
+                    f"última: {insight['last_seen']}"
+                )
+                print(f"  Próxima ação: {insight['suggested_action']}")
+
+        return
 
     if os.getenv("JOBHUNTER_ALLOW_GEMINI", "").lower() != "true":
         parser.error("Configure JOBHUNTER_ALLOW_GEMINI=true no arquivo .env.")
