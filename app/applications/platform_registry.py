@@ -31,7 +31,7 @@ def identify_portal(url: str) -> str:
     if not host:
         return "unknown"
     for name, markers in KNOWN_PORTALS:
-        if any(host == marker or host.endswith("." + marker) or host.endswith(marker) for marker in markers):
+        if any(host == marker or host.endswith("." + marker) for marker in markers):
             return name
     return "unknown"
 
