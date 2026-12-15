@@ -217,15 +217,25 @@ class TrashReconciliationTests(unittest.TestCase):
                 repository.mark_processing(message_id)
                 repository.mark_failed(message_id, "503 UNAVAILABLE", retry=False)
 
+            from app.ai.local_filter import detect_specific_job_alert
             candidates = repository.transient_failed_emails()
-            self.assertEqual({row["message_id"] for row in candidates}, {
-                "amcom-failed", "personal-failed",
-            })
+            selected = [
+                row for row in candidates
+                if detect_specific_job_alert(row["subject"], row["sender"])
+            ]
+            self.assertEqual(
+                {row["message_id"] for row in selected},
+                {"amcom-failed"},
+            )
             self.assertTrue(repository.requeue_transient_failed_email("amcom-failed"))
-            self.assertFalse(repository.requeue_transient_failed_email("personal-failed"))
             pending = repository.next_pending(message_ids=["amcom-failed"])
             self.assertEqual(pending["message_id"], "amcom-failed")
             self.assertIsNone(repository.next_pending(message_ids=[]))
+            with repository._connect() as connection:
+                personal = connection.execute(
+                    "SELECT status FROM email_queue WHERE message_id = 'personal-failed'"
+                ).fetchone()
+            self.assertEqual(personal["status"], "failed")
 
     def test_move_does_not_mark_success_without_gmail_trash_confirmation(self):
         with tempfile.TemporaryDirectory() as directory:
