@@ -17,19 +17,32 @@ def emit(payload: dict) -> None:
     print(json.dumps(payload, ensure_ascii=False, default=str), flush=True)
 
 
+def _is_headful_executable(path: Path) -> bool:
+    return path.is_file() and "headless" not in path.name.lower()
+
+
 def chromium_executable() -> str | None:
+    """Localiza somente um Chromium com interface gráfica para headless=False."""
     configured = os.getenv("JOBHUNTER_CHROMIUM_PATH")
-    if configured and Path(configured).is_file():
-        return configured
+    if configured:
+        configured_path = Path(configured).expanduser()
+        if _is_headful_executable(configured_path):
+            return str(configured_path)
 
     cache = Path.home() / ".cache" / "ms-playwright"
+    # Não incluir chromium_headless_shell: Stagehand inicia em modo visível
+    # (headless=False), e o shell sem interface encerra antes de expor o CDP.
     patterns = (
         "chromium-*/chrome-linux64/chrome",
         "chromium-*/chrome-linux/chrome",
-        "chromium_headless_shell-*/chrome-linux/headless_shell",
     )
     candidates = sorted(
-        (path for pattern in patterns for path in cache.glob(pattern) if path.is_file()),
+        (
+            path
+            for pattern in patterns
+            for path in cache.glob(pattern)
+            if _is_headful_executable(path)
+        ),
         reverse=True,
     )
     return str(candidates[0]) if candidates else None

@@ -504,3 +504,10 @@ O dispatcher de `process_pending_applications` foi conectado ao `BrowserUseAgent
 - Para recuperar somente registros cuja falha ocorreu antes de obter estado da página:
   `python scripts/process_inbox.py --retry-browser-startup-failures --application-limit 6`.
 - O comando não reabre resultados `uncertain`, envios ambíguos, rascunhos, CAPTCHA ou registros `needs_review`.
+
+## Seleção do Chromium em modo visível — 15/12/2026
+
+- O Stagehand inicia o navegador com `headless=False`; portanto, deve usar o executável completo `chrome` do Chromium, com interface gráfica.
+- O binário `chromium_headless_shell` do Playwright não pode ser selecionado nessa configuração. A descoberta automática procura somente os caminhos do Chromium completo.
+- Um valor `JOBHUNTER_CHROMIUM_PATH` que aponte para um executável com `headless` no nome é rejeitado; se não houver Chromium completo no cache, o Stagehand pode usar sua resolução padrão em vez de receber um binário incompatível.
+- Testes unitários cobrem a seleção do Chromium completo, o cenário em que só existe o shell headless e a rejeição de uma configuração explícita incompatível.
