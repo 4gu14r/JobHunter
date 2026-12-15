@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.ai.gemini import GeminiClient
 
 
-PlannerStage = Literal["portal_discovery", "after_portal_discovery"]
+PlannerStage = Literal["portal_discovery", "after_portal_discovery", "after_executor_step"]
 PlannerAction = Literal[
     "open_original_url",
     "continue_same_application",
@@ -29,6 +29,7 @@ class ThinkingPlan(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
     evidence: str = Field(default="", max_length=300)
     max_navigation_hops: int = Field(default=6, ge=0, le=8)
+    next_step: str = Field(default="", max_length=400)
 
 
 class ThinkingAgent:
@@ -75,7 +76,7 @@ class ThinkingAgent:
             or any(ord(char) < 32 or ord(char) == 127 for char in original_url)
         ):
             raise ValueError("O pensador exige uma URL HTTPS original sem caracteres de controle.")
-        if stage not in ("portal_discovery", "after_portal_discovery"):
+        if stage not in ("portal_discovery", "after_portal_discovery", "after_executor_step"):
             raise ValueError("Etapa de planejamento não permitida.")
 
         # Limita o contexto para controlar custo e evitar enviar relatórios enormes.
@@ -188,6 +189,17 @@ Formato:
                 stage=stage,
                 original_url=original_url,
                 reason="O plano não reservou nenhuma navegação para abrir o link original.",
+            )
+
+        if (
+            stage == "after_executor_step"
+            and plan.action == "continue_same_application"
+            and not plan.next_step.strip()
+        ):
+            return self._fallback(
+                stage=stage,
+                original_url=original_url,
+                reason="O pensador não definiu a próxima interação; parada segura.",
             )
 
         if plan.action in ("stop_closed", "stop_for_human"):

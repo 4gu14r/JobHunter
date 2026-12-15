@@ -163,5 +163,46 @@ class ThinkingAgentTests(unittest.TestCase):
             })
 
 
+    def test_replans_after_executor_step_with_one_next_interaction(self):
+        self.gemini.generate_text.return_value = (
+            '{"stage":"after_executor_step","action":"continue_same_application",'
+            '"original_url":"https://jobs.example.com/vaga/123",'
+            '"reason":"O formulário da mesma vaga continua aberto.",'
+            '"evidence":"","max_navigation_hops":0,'
+            '"next_step":"Preencher o campo obrigatório de telefone já identificado."}'
+        )
+
+        plan = self.agent.plan_next_step(
+            original_url=self.url,
+            vacancy=self.vacancy,
+            stage="after_executor_step",
+            observation="A mesma vaga está aberta e o campo Telefone está vazio.",
+        )
+
+        self.assertEqual(plan.action, "continue_same_application")
+        self.assertEqual(
+            plan.next_step,
+            "Preencher o campo obrigatório de telefone já identificado.",
+        )
+
+    def test_replanning_without_next_interaction_stops_safely(self):
+        self.gemini.generate_text.return_value = (
+            '{"stage":"after_executor_step","action":"continue_same_application",'
+            '"original_url":"https://jobs.example.com/vaga/123",'
+            '"reason":"Continuar.", "evidence":"",'
+            '"max_navigation_hops":0,"next_step":""}'
+        )
+
+        plan = self.agent.plan_next_step(
+            original_url=self.url,
+            vacancy=self.vacancy,
+            stage="after_executor_step",
+            observation="A página mudou, mas não foi possível identificar o próximo passo.",
+        )
+
+        self.assertEqual(plan.action, "stop_uncertain")
+        self.assertIn("próxima interação", plan.reason)
+
+
 if __name__ == "__main__":
     unittest.main()
