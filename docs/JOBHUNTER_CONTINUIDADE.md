@@ -190,7 +190,7 @@ real por vez, sem criar etapas artificiais ou arquitetura desnecessária.
   com o escopo OAuth de leitura já existente.
 - CAPTCHA e desafios humanos devem pausar a execução, manter o navegador
   aberto e retomar a mesma candidatura depois da confirmação do usuário.
-- Não aceitar termos, declarações legais ou consentimentos em nome do usuário.
+- Aceitar termos obrigatórios e declarações de veracidade baseadas nos dados já existentes no perfil, conforme autorização expressa do usuário. Não aceitar marketing opcional.
 - Não interromper por login, cadastro ou OTP por e-mail que possam ser
   resolvidos autonomamente.
 
@@ -207,7 +207,7 @@ O plano de evolução prioriza execução local e custo recorrente zero:
 - Ciclo observar, classificar, planejar, executar e verificar.
 - Testes sem candidaturas reais ou duplicadas.
 
-As alterações locais existentes devem ser preservadas. Cadastro, login e recuperação de senha estão autorizados com credenciais próprias. CAPTCHA, OTP, declarações legais e dados factuais desconhecidos exigem intervenção humana.
+As alterações locais existentes devem ser preservadas. Cadastro, login e recuperação de senha estão autorizados com credenciais próprias. Códigos e links de verificação devem ser tratados pelo Gmail. A única intervenção humana permitida é CAPTCHA/verificação humana; aceites obrigatórios estão autorizados. Dados factuais ausentes nunca devem ser inventados: bloqueie somente a candidatura afetada e continue a fila.
 
 
 ## Histórico persistente de candidaturas e diagnóstico — 15/12/2026
@@ -324,7 +324,7 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 - Comando após atualizar o projeto: `python scripts/configure_portal_credentials.py`.
 - Para o timer systemd funcionar sem terminal, o script grava a senha-mestra em `data/security/vault_master.key` com permissões `0600` e adiciona apenas o caminho ao `.env`. Isso permite execução autônoma pelo mesmo usuário WSL; quem controla essa conta local também pode ler a chave. O diretório `data/` e `.env` estão ignorados pelo Git.
 - O executor tenta no máximo a credencial salva do portal e as duas senhas candidatas configuradas, sem repetir combinações; se necessário, faz uma única recuperação de senha. Senha aceita é salva no cofre por domínio.
-- Códigos de e-mail podem ser usados automaticamente; CAPTCHA, verificação humana, consentimento legal e fatos pessoais obrigatórios desconhecidos continuam sendo limites de segurança.
+- Códigos de e-mail podem ser usados automaticamente; CAPTCHA/verificação humana é a única causa de intervenção. Aceites obrigatórios estão autorizados; fatos pessoais obrigatórios ausentes bloqueiam apenas a candidatura afetada, sem perguntar ao usuário.
 
 ### Testes adicionados
 - `tests/test_profile_field_interpreter.py`: nome composto, separação primeiro nome/sobrenome, campo desconhecido e desambiguação Brasília/DF.
