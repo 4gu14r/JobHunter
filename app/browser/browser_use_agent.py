@@ -1014,10 +1014,15 @@ suposição nem apenas um resumo do plano. Responda em português.
             }
 
         finally:
-            if active_agent is not None:
-                try:
-                    active_agent.browser.keep_alive = False
-                    active_agent.close_sync()
-                except Exception:
-                    pass
+            try:
+                if active_agent is not None:
+                    try:
+                        active_agent.browser.keep_alive = False
+                        active_agent.close_sync()
+                    except Exception:
+                        pass
+            finally:
+                # O processo Stagehand é o proprietário do Chromium local.
+                # Encerrá-lo somente depois que o Browser Use fechar o navegador.
+                stagehand_inspector.close_browser_worker()
 
