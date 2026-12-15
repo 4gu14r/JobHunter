@@ -16,6 +16,12 @@ class UniversalATSAdapterTests(unittest.TestCase):
             "empregare",
         )
 
+    def test_empregare_lookalike_domain_is_not_trusted(self):
+        self.assertEqual(
+            identify_portal("https://empregare.com.attacker.example/vagas"),
+            "unknown",
+        )
+
     def test_empregare_generic_routes_are_not_vacancy_details(self):
         for url in (
             "https://www.empregare.com",
