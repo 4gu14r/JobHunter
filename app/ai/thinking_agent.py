@@ -18,8 +18,21 @@ PlannerAction = Literal[
 ]
 
 
+class FieldDecision(BaseModel):
+    """Decisão tipada do Pensador para um campo observado no formulário."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    field_label: str = Field(min_length=1, max_length=160)
+    action: Literal["fill", "preserve", "skip_optional", "leave_blank"]
+    answer: str = Field(default="", max_length=2000)
+    rationale: str = Field(default="", max_length=400)
+    source_keys: list[str] = Field(default_factory=list, max_length=10)
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+
+
 class ThinkingPlan(BaseModel):
-    """Plano limitado: descreve uma decisão, nunca código ou comandos de browser."""
+    """Plano limitado: decisão de navegação e respostas de campos, sem código."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -30,6 +43,7 @@ class ThinkingPlan(BaseModel):
     evidence: str = Field(default="", max_length=300)
     max_navigation_hops: int = Field(default=6, ge=0, le=8)
     next_step: str = Field(default="", max_length=400)
+    field_decisions: list[FieldDecision] = Field(default_factory=list, max_length=30)
 
 
 class ThinkingAgent:
@@ -81,7 +95,7 @@ class ThinkingAgent:
             raise ValueError("Etapa de planejamento não permitida.")
 
         # Limita o contexto para controlar custo e evitar enviar relatórios enormes.
-        safe_observation = str(observation or "")[:12000]
+        safe_observation = str(observation or "")[:20000]
         safe_failures = [
             {
                 "portal_host": str(item.get("portal_host") or "")[:120],
@@ -102,7 +116,7 @@ class ThinkingAgent:
         }
         safe_candidate = {
             key: candidate_context.get(key)
-            for key in ("name", "city", "state", "country")
+            for key in ("name", "city", "state", "country", "professional_profile")
             if isinstance(candidate_context, dict) and candidate_context.get(key) is not None
         }
 
@@ -146,6 +160,35 @@ REGRAS DE DECISÃO:
   Decida uma única próxima interação state-changing, baseada no que a página
   realmente mostra. Se faltar contexto, peça ao executor uma inspeção somente
   de leitura antes de preencher ou clicar.
+- Quando houver STAGEHAND_PAGE_INVENTORY, use-o como inventário estruturado
+  dos campos visíveis: rótulo, tipo, obrigatoriedade, valor atual, opções e
+  erros. Relacione cada campo ao perfil profissional recebido em
+  professional_profile antes de autorizar o preenchimento.
+- Para perguntas abertas, formule respostas curtas, convincentes e
+  conservadoras com base em experiências e competências documentadas. Se não
+  houver experiência direta, use competências transferíveis, interesse ou
+  disposição para aprender, sem declarar fatos não documentados.
+- Não peça dados ao usuário e nunca transforme ausência de informação em
+  stop_for_human. Para campos factuais estruturados sem fonte (datas, empresas,
+  cargos, certificações ou anos), não fabrique valores: deixe em branco quando
+  possível e continue os demais campos. Se o portal bloquear o envio por um
+  campo factual obrigatório sem fonte, encerre apenas esta candidatura como
+  failed e permita que a fila prossiga.
+- Preencha field_decisions para os campos visíveis relevantes no
+  STAGEHAND_PAGE_INVENTORY. Cada item deve conter field_label, action, answer,
+  rationale, source_keys e confidence.
+- Use action=fill para respostas apoiadas no perfil ou respostas abertas
+  neutras/não factuais; preserve para valores já corretos; skip_optional para
+  campos opcionais; leave_blank para fatos estruturados sem fonte.
+- Para afirmações sobre experiência, formação, datas, empresas, cargos,
+  certificações, ferramentas dominadas, resultados ou métricas, source_keys
+  deve apontar para as chaves do perfil que sustentam a resposta. Não crie
+  fatos para preencher source_keys.
+- Em respostas abertas sem experiência direta, formule algo profissional
+  baseado em competências transferíveis ou interesse, sem afirmar vivência
+  não documentada. Não peça dados ao usuário.
+- O Pensador deve explicar no next_step qual campo tratar e a próxima ação,
+  sem produzir código, seletores ou comandos executáveis.
 - stop_closed somente com evidência explícita de vaga encerrada, expirada,
   removida ou não aceitando candidaturas. Inclua em evidence um trecho literal
   curto da observação que sustente isso.
@@ -180,7 +223,17 @@ Formato:
   "reason": "motivo curto",
   "evidence": "trecho literal da observação ou string vazia",
   "max_navigation_hops": 6,
-  "next_step": "uma única ação ou inspeção específica baseada no estado observado"
+  "next_step": "uma única ação ou inspeção específica baseada no estado observado",
+  "field_decisions": [
+    {{
+      "field_label": "rótulo exato observado",
+      "action": "fill",
+      "answer": "resposta curta baseada no perfil",
+      "rationale": "motivo da escolha",
+      "source_keys": ["experience", "skills"],
+      "confidence": 0.9
+    }}
+  ]
 }}
 """
 
@@ -196,6 +249,28 @@ Formato:
                 original_url=original_url,
                 reason=f"Resposta do pensador inválida; aplicado modo seguro ({type(error).__name__}).",
             )
+
+        profile_keys = set(safe_candidate.get("professional_profile", {}).keys())
+        vacancy_keys = set(safe_vacancy.keys())
+        valid_decisions = []
+        for decision in plan.field_decisions:
+            if decision.action == "fill" and not decision.answer.strip():
+                continue
+            sources_valid = True
+            for source_key in decision.source_keys:
+                if source_key.startswith("vacancy."):
+                    root = source_key.split(".", 1)[1].split(".", 1)[0].split("[", 1)[0]
+                    valid_source = root in vacancy_keys
+                else:
+                    root = source_key.split(".", 1)[0].split("[", 1)[0]
+                    valid_source = root in profile_keys
+                if not valid_source:
+                    sources_valid = False
+                    break
+            if sources_valid:
+                valid_decisions.append(decision)
+        if len(valid_decisions) != len(plan.field_decisions):
+            plan = plan.model_copy(update={"field_decisions": valid_decisions})
 
         if plan.stage != stage or plan.original_url != original_url:
             return self._fallback(

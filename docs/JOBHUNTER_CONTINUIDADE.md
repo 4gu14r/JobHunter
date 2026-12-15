@@ -42,12 +42,11 @@ O agente deve ser inteligente e autônomo para responder perguntas rotineiras de
 ### Regra de atuação
 
 1. Primeiro, consultar o perfil, os currículos e o contexto já disponível.
-2. Para perguntas simples e rotineiras, redigir uma resposta curta, profissional, clara e favorável ao candidato, baseada nos fatos conhecidos, sem interromper o usuário por detalhes triviais.
-3. Usar experiências reais e competências transferíveis documentadas. Adaptar a linguagem à vaga, sem copiar respostas genéricas inadequadas.
-4. Se não houver experiência direta comprovada, não afirmar que existe. Destacar de forma honesta atividades relacionadas, conhecimentos já demonstrados, capacidade de aprendizagem ou interesse em desenvolver a competência.
-5. Não inventar empresas, cargos, períodos, formação, certificações, ferramentas dominadas, projetos, resultados, números, métricas ou responsabilidades.
-6. Não inventar dados pessoais desconhecidos (por exemplo, endereço, documento, disponibilidade, pretensão já acordada ou datas).
-7. Se um campo obrigatório exigir um fato pessoal ausente no perfil e em documentos autorizados, bloquear somente aquela candidatura, registrar o dado ausente e continuar as demais vagas, sem solicitar informação ao usuário.
+2. Para perguntas abertas e rotineiras, redigir uma resposta curta, profissional, convincente e adaptada à vaga, sem interromper o usuário por detalhes ausentes.
+3. Usar primeiro o perfil e os currículos. Quando não houver experiência direta, formular uma resposta com competências transferíveis, atividades relacionadas documentadas, interesse na função ou disposição para aprender, sem declarar uma experiência inexistente.
+4. Não inventar empresas, cargos, períodos, formação, certificações, ferramentas dominadas, projetos, resultados, números, métricas, responsabilidades ou dados pessoais factuais.
+5. Não solicitar esclarecimentos ao usuário por campos ausentes. Em campos abertos, usar uma formulação neutra e honesta que não afirme fatos desconhecidos. Em campos factuais estruturados (datas, empresas, cargos, anos de experiência e certificações), deixar em branco quando possível e seguir preenchendo os demais campos.
+6. A ausência de um dado nunca gera intervenção humana. Se o portal impedir o envio por exigir um fato sem fonte, registrar falha apenas naquela candidatura e continuar a fila. A única pausa humana permitida continua sendo CAPTCHA/verificação humana.
 
 **A autonomia desejada é autonomia para formular e decidir com bom senso usando informações verdadeiras — não autorização para fabricar qualificações ou fatos pessoais.**
 
@@ -68,8 +67,9 @@ A única situação em que o JobHunter deve pausar e solicitar ação do usuári
 - O usuário autorizou previamente aceitar termos obrigatórios de uso, privacidade e consentimentos necessários à candidatura, sem pedir confirmação novamente.
 - Também autorizou declarações que apenas confirmem a veracidade dos dados já existentes no perfil e no currículo.
 - Não aceitar marketing, publicidade, compartilhamento opcional de dados ou comunicações promocionais.
-- Preencher informações pessoais com os dados existentes no perfil e documentos autorizados. Nunca inventar ou estimar fatos.
-- Se faltar um fato pessoal obrigatório que não esteja em nenhuma fonte autorizada, bloquear somente aquela candidatura, registrar o campo ausente e continuar as demais vagas, sem pedir intervenção.
+- Preencher informações pessoais com os dados existentes no perfil e documentos autorizados. Não fabricar fatos pessoais, vínculos empregatícios, datas ou qualificações.
+- Não pedir ao usuário dados ausentes. Para respostas abertas, produzir uma resposta profissional e conservadora com base no que está documentado; para campos factuais estruturados sem fonte, deixar em branco quando possível.
+- Se o portal exigir um fato estruturado inexistente e não permitir prosseguir sem ele, registrar falha somente daquela candidatura e continuar a fila. Isso nunca deve abrir uma solicitação ao usuário.
 - Falhas de autenticação, provedores externos não autorizados, opções de formulário ambíguas e incerteza técnica devem ser registradas como falha/bloqueio da candidatura, nunca como solicitação de intervenção ao usuário.
 - CAPTCHA deve pausar a mesma sessão do navegador e permitir retomada após a resolução manual.
 
@@ -306,8 +306,19 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 - Após preencher nome, sobrenome, e-mail e outros campos de perfil, o executor deve ler novamente o valor no Chromium e chamar `verify_candidate_profile_field`.
 - Após selecionar região combinada, deve chamar `verify_candidate_location`; para Cidade isolada, `verify_candidate_city`; para Estado/UF separado, `verify_candidate_state`. Só avançar quando o validador retornar `VALID`.
 
+### Stagehand + Browser Use + Gemini
+- Stagehand Python SDK 4.5.0 é integrado como inspetor somente de leitura, conectado por CDP ao mesmo Chromium local persistente.
+- Stagehand extrai título, URL, propósito da página, campos visíveis, tipo, obrigatoriedade, valor existente, opções, erros de validação e ações principais. Não clica, não preenche e não envia.
+- Browser Use continua sendo o executor de navegação e interação. O Chromium é iniciado pelo Stagehand local e o Browser Use se conecta ao endpoint CDP; não há Browserbase nem navegador pago.
+- O Stagehand usa Gemini via chave já existente (GOOGLE_API_KEY ou GEMINI_API_KEY), com modelo configurável por JOBHUNTER_STAGEHAND_MODEL (padrão google/gemini-3.8-flash). O Pensador continua usando Gemini pelo ThinkingAgent e recebe o inventário estruturado junto ao relatório do Browser Use.
+- Stagehand 4.x exige websockets 16.x, incompatível com o pin websockets 15.0.1 usado pelo Browser Use 1.0.9. Por isso, Stagehand roda em ambiente isolado .venv-stagehand; nunca instalar seus requisitos no .venv principal.
+- A inspeção é consultiva: se Stagehand falhar, o Browser Use continua com a observação própria e o Pensador não deve tratar a falha de inspeção como intervenção humana.
+- A integração precisa ser validada no WSL com a versão instalada do Stagehand, Browser Use 1.0.9, Chromium e o perfil persistente antes de mesclar. O teste unitário não substitui essa validação real.
+- Instalação isolada: python scripts/setup_stagehand.py. O pacote stagehand==4.5.0 está fixado em requirements-stagehand.txt; o ambiente principal permanece inalterado. Sem o ambiente isolado, Browser Use mantém o fallback Chromium próprio.
+
 ### Pensador + Browser Use
-- O Pensador recebe a identidade/localidade canônica do perfil e a observação da página após cada ciclo curto do Browser Use.
+- O Pensador recebe a identidade/localidade canônica, o perfil profissional e a observação da página após cada ciclo curto do Browser Use.
+- O plano tipado inclui field_decisions por campo observado: rótulo, ação (fill/preserve/skip_optional/leave_blank), resposta, justificativa, chaves de origem do perfil e confiança. O Browser Use recebe essas decisões na próxima rodada e confere novamente o rótulo antes de executar.
 - A decisão de continuar exige uma próxima interação concreta em `next_step`; se ela estiver vazia, o Pensador interrompe com segurança.
 - O relatório do executor deve descrever URL atual, título, etapa, ação executada, resultado, campos/opções relevantes e erros de validação.
 - Browser Use 1.0.9 executa células Python persistentes. `max_steps=2` reserva uma célula de execução e a entrega final; o prompt limita cada ciclo a uma ação que altere a página. Isso não equivale a callback garantido depois de cada clique individual. Não afirmar controle por clique que a API não fornece.
@@ -324,7 +335,7 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 - `scripts/configure_portal_credentials.py` reutiliza o e-mail já salvo no perfil e solicita até duas senhas pelo terminal com entrada oculta. Só pergunta o e-mail se estiver ausente no perfil. Na primeira execução, gera automaticamente uma chave-mestra local aleatória; se já existir um cofre sem chave local, pede a senha-mestra atual. As senhas dos portais não devem ser enviadas pelo chat, registradas em logs ou commitadas.
 - Comando após atualizar o projeto: `python scripts/configure_portal_credentials.py`.
 - Para o timer systemd funcionar sem terminal, o script grava a senha-mestra em `data/security/vault_master.key` com permissões `0600` e adiciona apenas o caminho ao `.env`. Isso permite execução autônoma pelo mesmo usuário WSL; quem controla essa conta local também pode ler a chave. O diretório `data/` e `.env` estão ignorados pelo Git.
-- O executor tenta no máximo a credencial salva do portal e as duas senhas candidatas configuradas, sem repetir combinações; se necessário, faz uma única recuperação de senha. Senha aceita é salva no cofre por domínio.
+- O executor tenta a credencial salva do portal e até quatro e-mails disponíveis no perfil/cofre, combinados sem repetição com até duas senhas candidatas configuradas. Se a conta existir e as senhas falharem, tenta recuperação uma vez para o e-mail; só cria cadastro quando o portal confirmar que o endereço não possui conta. A credencial efetivamente aceita é salva no cofre por domínio.
 - Códigos de e-mail podem ser usados automaticamente; CAPTCHA/verificação humana é a única causa de intervenção. Aceites obrigatórios estão autorizados; fatos pessoais obrigatórios ausentes bloqueiam apenas a candidatura afetada, sem perguntar ao usuário.
 
 ### Testes adicionados

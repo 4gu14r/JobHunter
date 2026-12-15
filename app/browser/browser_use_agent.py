@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 from browser_use import Agent, Browser
+from app.browser.stagehand_inspector import StagehandInspector
 from app.ai.gemini_rate_limiter import create_rate_limited_google_model
 from app.ai.thinking_agent import ThinkingAgent
 from app.applications.browser_tools import create_application_tools
@@ -211,6 +212,7 @@ Responda em português e não invente informações.
             "city": profile_address.get("city") or profile_location.get("city"),
             "state": profile_address.get("state") or profile_location.get("state"),
             "country": profile_address.get("country") or profile_location.get("country") or "Brasil",
+            "professional_profile": profile_context,
         }
 
         application_data = {
@@ -258,13 +260,18 @@ Responda em português e não invente informações.
         parsed_start = urlsplit(safe_url)
         start_origin = f"{parsed_start.scheme}://{parsed_start.netloc}"
 
-        browser = Browser(
-            "chromium",
-            user_data_dir=str(PROFILE_DIR),
-            block_ip_addresses=True,
-            headless=False,
-            keep_alive=True,
-        )
+        stagehand_inspector = StagehandInspector()
+        cdp_url = stagehand_inspector.launch_browser(PROFILE_DIR)
+        if cdp_url:
+            browser = Browser(cdp_url=cdp_url, keep_alive=True, block_ip_addresses=True)
+        else:
+            browser = Browser(
+                "chromium",
+                user_data_dir=str(PROFILE_DIR),
+                block_ip_addresses=True,
+                headless=False,
+                keep_alive=True,
+            )
 
         active_agent = None
 
@@ -358,6 +365,14 @@ Execute no máximo UMA interação de navegador e depois relate o resultado.
                     )
                     continue
 
+                field_inventory = stagehand_inspector.inspect_fields(cdp_url)
+                if field_inventory.get("available"):
+                    report += "\nSTAGEHAND_PAGE_INVENTORY: " + json.dumps(
+                        field_inventory.get("inventory", {}),
+                        ensure_ascii=False,
+                        default=str,
+                    )
+
                 final_status = re.search(
                     r"(?im)^STATUS\s*:\s*(submitted_confirmed|registered_in_progress|"
                     r"needs_intervention|draft_saved|uncertain|failed)\b",
@@ -403,6 +418,12 @@ Execute no máximo UMA interação de navegador e depois relate o resultado.
 O PENSADOR reavaliou o resultado da interação anterior.
 Decisão: continuar exclusivamente a mesma candidatura.
 Próxima interação autorizada: {plan.next_step}
+DECISÕES DE CAMPOS DO PENSADOR (Gemini):
+{json.dumps([item.model_dump() for item in plan.field_decisions], ensure_ascii=False, indent=2)}
+
+Use as decisões de campo como plano preferencial, confira se cada rótulo ainda
+corresponde à página atual e preserve valores existentes corretos. Se a página
+mudou, reinspecione antes de agir. Não invente dados factuais.
 
 Execute SOMENTE UMA interação de navegador nesta rodada.
 Não agrupe cliques ou preenchimentos. Depois da interação, pare e relate:
@@ -598,35 +619,49 @@ Responda em português.
             default_credentials = vault.get_default_candidates() or {}
             new_password = generate_password()
 
+            raw_emails = []
             if existing_credential:
-                account_email = existing_credential["username"]
-                authentication_secrets = {
-                    "account_email": account_email,
-                    "account_password": existing_credential["password"],
-                    "new_account_password": new_password,
-                }
-                candidate_passwords = default_credentials.get("passwords") or []
-                if candidate_passwords:
-                    authentication_secrets["candidate_password_1"] = candidate_passwords[0]
-                if len(candidate_passwords) > 1:
-                    authentication_secrets["candidate_password_2"] = candidate_passwords[1]
-                vault_state = "Existe uma credencial salva para este portal."
-            else:
-                account_email = str(default_credentials.get("username") or primary_email)
-                authentication_secrets = {
-                    "account_email": account_email,
-                    "new_account_password": new_password,
-                }
-                candidate_passwords = default_credentials.get("passwords") or []
-                if candidate_passwords:
-                    authentication_secrets["candidate_password_1"] = candidate_passwords[0]
-                if len(candidate_passwords) > 1:
-                    authentication_secrets["candidate_password_2"] = candidate_passwords[1]
-                vault_state = (
-                    "Existem senhas candidatas cadastradas no cofre criptografado."
-                    if candidate_passwords
-                    else "Nenhuma senha pessoal foi cadastrada ainda; usar somente a senha gerada para novo cadastro ou recuperação."
-                )
+                raw_emails.append(existing_credential.get("username"))
+            raw_emails.append(default_credentials.get("username"))
+            raw_emails.append(primary_email)
+            for key in ("secondary_email", "alternate_email", "email", "work_email"):
+                raw_emails.append(candidate.get(key))
+            for key in ("emails", "additional_emails"):
+                values = candidate.get(key)
+                if isinstance(values, list):
+                    raw_emails.extend(values)
+
+            email_candidates = []
+            for value in raw_emails:
+                email = str(value or "").strip()
+                if "@" in email and email not in email_candidates:
+                    email_candidates.append(email)
+                if len(email_candidates) >= 4:
+                    break
+
+            account_email = email_candidates[0] if email_candidates else primary_email
+            authentication_secrets = {
+                "account_email": account_email,
+                "new_account_password": new_password,
+            }
+            for index, email in enumerate(email_candidates, start=1):
+                authentication_secrets[f"account_email_{index}"] = email
+
+            if existing_credential:
+                authentication_secrets["account_password"] = existing_credential["password"]
+
+            candidate_passwords = default_credentials.get("passwords") or []
+            if candidate_passwords:
+                authentication_secrets["candidate_password_1"] = candidate_passwords[0]
+            if len(candidate_passwords) > 1:
+                authentication_secrets["candidate_password_2"] = candidate_passwords[1]
+
+            vault_state = (
+                f"{len(email_candidates)} e-mail(s) disponíveis e "
+                f"{len(candidate_passwords)} senha(s) candidata(s) no cofre."
+            )
+            if existing_credential:
+                vault_state += " Há também uma credencial específica salva para este portal."
 
             # O primeiro agente fecha apenas sua REPL; o Chromium continua aberto.
             discovery_agent.close_sync()
@@ -691,21 +726,32 @@ O plano não autoriza envio final nem substitui as regras de segurança abaixo.
 
 ESTADO DO COFRE:
 {vault_state}
+E-MAILS DISPONÍVEIS COMO SEGREDOS:
+{", ".join(f"account_email_{index}" for index in range(1, len(email_candidates) + 1))}
 
 AUTENTICAÇÃO E CADASTRO:
 - Você está autorizado a criar uma conta neste portal usando os dados do perfil.
-- Se já existir uma conta salva para este portal, tente primeiro
-  type_secret('account_email') e type_secret('account_password').
-- Se essa credencial falhar, tente no máximo uma vez cada senha candidata
-  disponível: candidate_password_1 e candidate_password_2. Não repita a mesma senha.
-- Se não houver credencial específica do portal, tente entrar com o e-mail
-  do cofre e as senhas candidatas disponíveis, uma por vez.
-- Se o e-mail não estiver cadastrado, crie a conta usando a primeira senha
-  candidata disponível; se o portal rejeitar por política de senha, tente a
-  segunda. Use new_account_password somente como fallback para novo cadastro
-  ou recuperação.
-- Se o e-mail já estiver cadastrado e todas as senhas candidatas falharem,
-  use a recuperação de senha uma única vez com new_account_password.
+- Os e-mails disponíveis estão como segredos account_email_1 até
+  account_email_4. Tente cada e-mail conhecido no mesmo portal, sem revelar
+  seus valores. O primeiro pode ser a credencial específica salva para o portal.
+- Se houver credencial específica salva, tente primeiro account_email_1 com
+  account_password. Se falhar, tente cada e-mail disponível com candidate_password_1
+  e candidate_password_2, no máximo uma vez cada combinação e sem repetir.
+- Se o portal confirmar que um e-mail não está cadastrado, passe ao próximo
+  e-mail conhecido. Não crie uma conta enquanto ainda houver outro e-mail
+  conhecido para verificar.
+- Se um e-mail estiver cadastrado e as senhas candidatas falharem, use a
+  recuperação de senha uma única vez para esse e-mail com new_account_password.
+  Se o estado da conta for ambíguo, tente recuperação uma vez antes de assumir
+  que não existe cadastro.
+- Só depois de confirmar que nenhum e-mail conhecido possui conta, crie uma
+  conta com account_email_1 (preferência do cofre/perfil) e a primeira senha
+  candidata; se a política rejeitar, tente a segunda. Se não houver candidata,
+  use new_account_password.
+- Depois de autenticar, recuperar ou cadastrar, confirme a sessão. Se uma
+  credencial nova for aceita, informe CREDENTIALS_EMAIL_SOURCE como email_1,
+  email_2, email_3 ou email_4, conforme o e-mail efetivamente utilizado.
+  Salve no cofre somente a senha e o e-mail que o portal confirmou.
 - Nunca revele valores, nunca teste senhas em outros domínios e nunca tente
   combinações além das duas senhas cadastradas e da recuperação única.
 - Não invente senhas e não use uma senha recebida da própria página.
@@ -765,7 +811,17 @@ PREENCHIMENTO:
 - Preserve campos já corretos e equivalentes ao perfil.
 - Não reenvie currículo correto que já esteja anexado.
 - Pule os campos opcionais sempre que possível.
-- Responda perguntas abertas rotineiras com fatos documentados.
+- Responda perguntas abertas rotineiras com respostas curtas, profissionais
+  e adaptadas à vaga, usando primeiro os fatos documentados no perfil e CV.
+- Se não houver experiência direta, destaque competências transferíveis,
+  conhecimentos relacionados, interesse real na função ou disposição para
+  aprender, sem afirmar que já executou atividades não documentadas.
+- Não pause para perguntar sobre detalhes ausentes. Em campos abertos, use
+  uma resposta neutra e honesta que não invente fatos. Para campos factuais
+  estruturados (datas, empresas, cargos, anos ou certificações), não fabrique
+  valores; deixe sem preencher quando possível e continue os demais campos.
+  Se o portal impedir o envio por exigir um fato inexistente nas fontes,
+  registre falha somente desta candidatura e continue a fila, sem chamar o usuário.
 - Não invente empresas, cargos, datas, formação, certificações, competências,
   resultados, métricas, disponibilidade ou experiências.
 - Use o salário anunciado quando informado; caso contrário, aplique as
@@ -813,7 +869,8 @@ CREDENCIAIS:
   já salva para este portal foi aceita.
 - Informe CREDENTIALS_ACTION: NONE quando nenhuma credencial foi validada.
 - Se SAVE, informe CREDENTIALS_PASSWORD_SOURCE: candidate_1, candidate_2
-  ou generated, conforme a senha que o portal aceitou.
+  ou generated, conforme a senha que o portal aceitou, e
+  CREDENTIALS_EMAIL_SOURCE: email_1, email_2, email_3 ou email_4.
 - Nunca inclua valores de usuário, senha ou códigos no relatório.
 
 SEGURANÇA:
@@ -830,6 +887,7 @@ Depois informe:
 CAPTCHA_DETECTED: YES ou NO
 CREDENTIALS_ACTION: SAVE, KEEP ou NONE
 CREDENTIALS_PASSWORD_SOURCE: candidate_1, candidate_2 ou generated (se SAVE)
+CREDENTIALS_EMAIL_SOURCE: email_1, email_2, email_3 ou email_4 (se SAVE)
 CURRENT_URL: URL atual exata
 PAGE_TITLE: título visível da página
 CURRENT_STAGE: etapa atual do formulário/autenticação
@@ -889,8 +947,14 @@ suposição nem apenas um resumo do plano. Responda em português.
                     accepted_password = str(authentication_secrets.get("candidate_password_2") or "")
                 else:
                     accepted_password = new_password
+                email_source_match = re.search(
+                    r"(?im)^CREDENTIALS_EMAIL_SOURCE\s*:\s*(email_1|email_2|email_3|email_4)\b",
+                    report,
+                )
+                email_source = email_source_match.group(1) if email_source_match else "email_1"
+                accepted_email = str(authentication_secrets.get(email_source) or account_email)
                 if accepted_password:
-                    vault.save_for_host(portal_host, account_email, accepted_password)
+                    vault.save_for_host(portal_host, accepted_email, accepted_password)
                 print(
                     "JobHunter: credencial do portal armazenada "
                     "no cofre criptografado."
