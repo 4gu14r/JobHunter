@@ -50,8 +50,11 @@ class FakeGmail:
         }
         self.content_requests = []
         self.trash_calls = []
+        self.on_trash = None
 
     def trash_message(self, message_id):
+        if self.on_trash is not None:
+            self.on_trash(message_id)
         self.trash_calls.append(message_id)
         return {"id": message_id, "labelIds": ["TRASH"]}
 
@@ -102,6 +105,18 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
                 "skills": ["Excel avançado", "Python"],
                 "experience": [{"role": "Analista de dados"}],
             }
+
+            def verify_result_was_saved_before_trash(message_id):
+                with repository._connect() as connection:
+                    saved = connection.execute(
+                        "SELECT is_job_opportunity, trash_status FROM processed_emails WHERE message_id = ?",
+                        (message_id,),
+                    ).fetchone()
+                self.assertIsNotNone(saved)
+                self.assertEqual(saved["is_job_opportunity"], 1)
+                self.assertEqual(saved["trash_status"], "pending")
+
+            gmail.on_trash = verify_result_was_saved_before_trash
             process_cycle(
                 gmail,
                 analyzer,
@@ -142,6 +157,17 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
             gmail = FakeGmail()
             analyzer = FakeAnalyzer()
 
+            def verify_local_filter_was_saved_before_trash(message_id):
+                with repository._connect() as connection:
+                    saved = connection.execute(
+                        "SELECT is_job_opportunity, trash_status FROM processed_emails WHERE message_id = ?",
+                        (message_id,),
+                    ).fetchone()
+                self.assertIsNotNone(saved)
+                self.assertEqual(saved["is_job_opportunity"], 0)
+                self.assertEqual(saved["trash_status"], "pending")
+
+            gmail.on_trash = verify_local_filter_was_saved_before_trash
             with patch("scripts.process_inbox.classify_email", return_value="Marketing explícito"):
                 process_cycle(
                     gmail,
