@@ -405,6 +405,7 @@ class JobHunterRepository:
                     error_message=diagnosis["error_message"],
                     evidence=diagnosis["evidence"],
                     suggested_action=diagnosis["suggested_action"],
+                    report=report,
                 )
 
     def list_application_logs(
