@@ -472,10 +472,10 @@ class JobHunterRepository:
         return [str(row["message_id"]) for row in rows]
 
     def triage_stats(self) -> dict[str, Any]:
-        """Return separate all-time counts for analyzed emails and real opportunities."""
+        """Return analyzed email counts and deduplicated opportunity counts."""
         with self._connect() as connection:
             rows = connection.execute("""
-                SELECT is_job_opportunity, result_json, trash_status
+                SELECT message_id, is_job_opportunity, result_json, trash_status
                 FROM processed_emails
             """).fetchall()
             app_rows = connection.execute("""
@@ -487,6 +487,7 @@ class JobHunterRepository:
         stats: dict[str, Any] = {
             "emails_analyzed": len(rows),
             "non_opportunities": 0,
+            "opportunity_alerts": 0,
             "opportunities_identified": 0,
             "fit_apply": 0,
             "fit_skip": 0,
@@ -496,29 +497,60 @@ class JobHunterRepository:
             "emails_pending_trash": 0,
             "applications": {row["status"]: row["total"] for row in app_rows},
         }
+
+        opportunities: dict[tuple[str, ...], dict[str, Any]] = {}
         for row in rows:
             if row["trash_status"] == "pending":
                 stats["emails_pending_trash"] += 1
             if not row["is_job_opportunity"]:
                 stats["non_opportunities"] += 1
                 continue
-            stats["opportunities_identified"] += 1
+
+            stats["opportunity_alerts"] += 1
             try:
                 result = json.loads(row["result_json"])
             except (TypeError, json.JSONDecodeError):
                 result = {}
+
+            url = result.get("application_url")
+            company = " ".join(str(result.get("company") or "").casefold().split())
+            position = " ".join(str(result.get("position") or "").casefold().split())
+            if isinstance(url, str) and url.strip():
+                key = ("url", canonicalize_application_url(url))
+                has_link = True
+            elif company and position:
+                key = ("role", company, position)
+                has_link = False
+            else:
+                key = ("message", str(row["message_id"]))
+                has_link = False
+
             fit = result.get("fit_assessment")
             decision = fit.get("decision") if isinstance(fit, dict) else None
-            if decision == "apply":
-                stats["fit_apply"] += 1
-            elif decision == "skip":
+            entry = opportunities.setdefault(
+                key,
+                {"decisions": set(), "has_link": False},
+            )
+            if decision in {"apply", "skip", "review"}:
+                entry["decisions"].add(decision)
+            entry["has_link"] = entry["has_link"] or has_link
+
+        stats["opportunities_identified"] = len(opportunities)
+        for opportunity in opportunities.values():
+            decisions = opportunity["decisions"]
+            # If duplicate alerts disagree, prefer the safer classification.
+            if "skip" in decisions:
                 stats["fit_skip"] += 1
-            elif decision == "review":
+            elif "review" in decisions:
                 stats["fit_review"] += 1
+            elif "apply" in decisions:
+                stats["fit_apply"] += 1
             else:
                 stats["fit_unassessed"] += 1
-            if not isinstance(result.get("application_url"), str) or not result["application_url"].strip():
+
+            if not opportunity["has_link"]:
                 stats["opportunities_without_link"] += 1
+
         return stats
 
     def unassessed_opportunities(self, limit: int = 100) -> list[dict[str, Any]]:
