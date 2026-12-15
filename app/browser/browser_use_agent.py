@@ -418,6 +418,12 @@ Execute no máximo UMA interação de navegador e depois relate o resultado.
 O PENSADOR reavaliou o resultado da interação anterior.
 Decisão: continuar exclusivamente a mesma candidatura.
 Próxima interação autorizada: {plan.next_step}
+DECISÕES DE CAMPOS DO PENSADOR (Gemini):
+{json.dumps([item.model_dump() for item in plan.field_decisions], ensure_ascii=False, indent=2)}
+
+Use as decisões de campo como plano preferencial, confira se cada rótulo ainda
+corresponde à página atual e preserve valores existentes corretos. Se a página
+mudou, reinspecione antes de agir. Não invente dados factuais.
 
 Execute SOMENTE UMA interação de navegador nesta rodada.
 Não agrupe cliques ou preenchimentos. Depois da interação, pare e relate:
