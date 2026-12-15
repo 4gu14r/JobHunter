@@ -188,6 +188,25 @@ def process_pending_applications(repository, limit: int = 1) -> None:
         company = item.get("company") or "Empresa não identificada"
         position = item.get("position") or "Cargo não identificado"
 
+        fit = item.get("result", {}).get("fit_assessment", {})
+        if not isinstance(fit, dict) or fit.get("decision") != "apply":
+            repository.finish_application(
+                message_id,
+                "needs_review",
+                report=(
+                    "STATUS: needs_review\n"
+                    "A vaga ainda não foi aprovada na etapa 5 de compatibilidade com o perfil. "
+                    "Nenhum navegador foi iniciado."
+                ),
+            )
+            logging.warning(
+                "Candidatura bloqueada: vaga sem aprovação de compatibilidade do perfil | %s | %s",
+                company,
+                position,
+            )
+            processed += 1
+            continue
+
         # Uma mesma vaga pode chegar por alertas/e-mails diferentes. A chave
         # message_id impede apenas o mesmo e-mail de ser processado duas vezes;
         # por isso, a URL canônica também precisa ser verificada no worker.
