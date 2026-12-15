@@ -13,7 +13,7 @@ from scripts.process_inbox import process_pending_applications
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Executa oportunidades já colocadas na fila de candidaturas."
+        description="Audita oportunidades aprovadas sem iniciar navegador ou candidatura (etapas 6/7 desativadas)."
     )
     parser.add_argument("--limit", type=int, default=1)
     args = parser.parse_args()
@@ -22,8 +22,9 @@ def main() -> int:
         parser.error("--limit deve ser maior que zero.")
 
     repository = JobHunterRepository()
-    print("=== FILA DE CANDIDATURAS DO JOBHUNTER ===")
+    print("=== AUDITORIA DA FILA — ETAPA 5 ===")
     print("Estados atuais:", repository.application_stats())
+    print("Nenhum navegador será iniciado nesta entrega; etapas 6/7 permanecem bloqueadas.")
     process_pending_applications(repository, limit=args.limit)
     print("Estados finais:", repository.application_stats())
     return 0

@@ -136,26 +136,25 @@ Portais mencionados/identificados no classificador do projeto incluem LinkedIn, 
   - `Janela opcional de salvamento detectada; escolhendo Não salvar.`
   - página `Candidaturas` mostrando Assistente Técnico Administrativo / G4F / `Candidatou-se em 06/12/2026` / `Em andamento`.
 
-## 9. Próximos passos — continuar daqui
+## 9. Próximos passos — foco na etapa 5 antes de candidaturas
 
 Não reiniciar o trabalho do zero. Não criar nova candidatura G4F.
 
-### Já implementado no repositório
+### Estado confirmado antes da etapa 5
+1. A ingestão Gmail, leitura de corpo HTML/texto e extração de links estão implementadas.
+2. Os resultados das análises são persistidos em `processed_emails`.
+3. A fila de e-mails e a fila de candidaturas são tabelas separadas.
+4. O piloto G4F/Senior já possui registro legado e não deve ser reenviado.
+5. Stagehand 4.5.0 inicia Chromium local persistente e o Browser Use se conecta por CDP; ainda não existe validação de candidatura ponta a ponta.
 
-1. `app/applications/portal_status.py` distingue candidatura registrada como `Em andamento` de processo seletivo concluído como `Concluída`.
-2. `scripts/apply_g4f.py` consulta a aba `Candidatou-se` e grava o estado verdadeiro; também impede abrir uma nova candidatura quando o histórico local já mostra a G4F registrada.
-3. `tests/test_portal_and_linkedin.py` cobre o cartão do Senior, a data e a diferença entre registro e conclusão.
-4. O adaptador de navegação geral já faz parte do fluxo `process_inbox.py --apply`; não presumir que toda vaga passe pelo LinkedIn.
+### Ordem de desenvolvimento atual
+1. Concluir a etapa 5: comparar cada oportunidade com experiência, formação, habilidades e objetivos profissionais antes de colocá-la na fila.
+2. Mostrar contagens distintas de e-mails analisados, oportunidades reais, vagas compatíveis, vagas fora do perfil e avaliações sem segurança suficiente.
+3. Persistir o resultado no SQLite e mover o e-mail para a Lixeira somente depois do commit; falhas na Lixeira permanecem pendentes para nova tentativa.
+4. Reavaliar oportunidades históricas sem classificação de perfil, sem abrir links ou iniciar candidaturas.
+5. Somente depois de validar esses resultados, iniciar a implementação das etapas 6 (navegação/ATS) e 7 (preenchimento/confirmação).
 
-### Próxima validação operacional
-
-1. Sincronizar `develop` no WSL e executar `python -m unittest discover -s tests -v`.
-2. Validar o ciclo real Stagehand → Chromium → CDP → Browser Use no WSL, usando perfil temporário e sem abrir uma vaga ou enviar candidatura.
-3. Consultar histórico e fila do SQLite para identificar a próxima candidatura pendente segura.
-4. Executar uma candidatura por vez com `--apply --application-limit 1`, sem repetir G4F e sem reexecutar estados `needs_review`, `needs_intervention` ou `uncertain`.
-5. Confirmar o resultado no portal e no SQLite antes de ampliar a execução.
-
-O objetivo seguinte é comprovar uma candidatura real ponta a ponta a partir do e-mail, não adicionar novas camadas de arquitetura.
+As etapas 6 e 7 permanecem bloqueadas nesta entrega. Mesmo que um timer antigo invoque `--apply`, nenhum navegador ou formulário pode ser iniciado.
 
 ## 10. Como retomar em uma nova sessão
 
@@ -253,7 +252,7 @@ Após o Gemini analisar uma mensagem e o resultado ser persistido no SQLite, o J
 - A mensagem só é movida depois de `repository.complete(...)` concluir a gravação.
 - Se a análise ou a gravação falhar, o e-mail permanece na caixa de entrada.
 - Se a chamada de Lixeira falhar, a análise permanece concluída no SQLite e o erro é registrado; a falha de limpeza não reverte nem reexecuta a análise.
-- Mensagens descartadas pelo filtro local antes da chamada ao Gemini não são movidas por esta regra.
+- Mensagens descartadas pelo filtro local também são persistidas e movidas para a Lixeira; falhas ficam pendentes para nova tentativa.
 - O OAuth passa de `gmail.readonly` para `gmail.modify`; na próxima conexão será necessário consentir novamente. O token anterior não é apagado antes da nova autorização.
 - A Lixeira do Gmail permite recuperação durante o prazo normal do serviço. Não usar exclusão permanente.
 
@@ -419,3 +418,32 @@ A partir desta data, o repositório adota um fluxo Gitflow simplificado:
 - PR #13 (Stagehand keep-alive) foi redirecionada de `main` para `develop`, testada e mesclada em `develop`.
 - PR #12 (bloqueio de URLs duplicadas) já havia sido incorporada à `main` antes da adoção do Gitflow e, portanto, também está contida na nova `develop`.
 - A branch padrão do GitHub permanece `main`, preservando-a como referência de produto estável. Novas PRs de desenvolvimento devem sempre indicar `develop` explicitamente como destino.
+
+## Atualização — triagem de compatibilidade (Etapa 5, 15/12/2026)
+
+### Regra de senioridade e compatibilidade
+- O candidato aceita vagas trainee/estágio, Júnior e Pleno. Vagas explicitamente Sênior/Senior, Sr., Staff, Principal ou Lead/Tech Lead ficam fora do escopo.
+- O candidato se posiciona como desenvolvedor Júnior, mas competências documentadas podem sustentar compatibilidade com vagas Pleno. Júnior e Pleno são aceitos.
+- Senioridade é avaliada pelo cargo/responsabilidades da vaga; o nome do ATS ou fornecedor não define o nível. "Senior" no domínio/nome de um ATS como Senior Sistemas não torna o cargo sênior.
+- O Gemini compara a oportunidade com formação, experiências, habilidades, certificações, idiomas, projetos e funções-alvo. Só os dados profissionais são enviados; nome, e-mail, telefone, endereço e credenciais não são incluídos.
+- A análise do e-mail e a triagem de compatibilidade ocorrem na mesma chamada Gemini. A triagem usa decisão `apply`, `skip` ou `review`; `apply` exige score mínimo 65 e confiança mínima 0,65. Vagas em `skip` ou `review` permanecem no histórico, mas não entram na fila de candidaturas.
+
+### Contagens e Lixeira do Gmail
+- `processed_emails.is_job_opportunity` sustenta a contagem de alertas que continham vagas. A contagem de oportunidades distintas usa URL canônica (ou empresa+cargo quando não há URL), evitando contar alertas duplicados como vagas diferentes.
+- `python scripts/process_inbox.py --show-summary` exibe e-mails analisados, e-mails que continham vaga, oportunidades distintas após deduplicação, não-oportunidades, compatíveis, fora do perfil, sem aprovação automática, vagas sem link e fila de candidaturas.
+- O resultado deve estar persistido em SQLite antes de chamar `trash_message`.
+- `trash_status` registra `pending` ou `trashed`. Falha na API do Gmail mantém o registro como pendente e o próximo ciclo tenta novamente.
+- A trilha de filtro local também precisa mover a mensagem para a Lixeira depois da persistência; nunca descartar antes de salvar.
+
+### Reclassificação do banco já existente
+- Registros antigos que não têm `fit_assessment` aparecem como `fit_unassessed`; não são considerados aprovados.
+- Executar uma vez após atualizar o código:
+  `python scripts/process_inbox.py --reassess-existing-opportunities --reassess-limit 100`.
+- Esse comando usa os dados já salvos no SQLite, consulta o Gemini para cada oportunidade ainda não avaliada e atualiza a classificação/fila. Não consulta o Gmail, não abre navegador e não inicia candidaturas.
+- Depois, consultar `python scripts/process_inbox.py --show-summary`.
+
+### Etapas 6 e 7 temporariamente bloqueadas
+- `process_pending_applications` mantém a deduplicação e a auditoria, mas não inicia Browser Use nesta entrega.
+- Mesmo que o timer/serviço local ainda passe `--apply`, nenhuma candidatura será aberta ou enviada.
+- Só reabilitar a execução depois de implementar e testar separadamente navegação/ATS e preenchimento/confirmação.
+

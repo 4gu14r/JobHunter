@@ -121,6 +121,43 @@ class JobHunterRepository:
             """)
             initialize_application_logs(connection)
 
+            processed_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(processed_emails)").fetchall()
+            }
+            new_trash_column = "trash_status" not in processed_columns
+            if new_trash_column:
+                connection.execute("""
+                    ALTER TABLE processed_emails
+                    ADD COLUMN trash_status TEXT NOT NULL DEFAULT 'trashed'
+                """)
+
+            # Before this migration, Gemini-analyzed messages were trashed after
+            # persistence. The known missed path is the local filter, whose
+            # summary is stored in result_json. Retry only those older messages.
+            legacy_state = "trashed" if new_trash_column else "not_applicable"
+            legacy_rows = connection.execute("""
+                SELECT message_id, result_json
+                FROM processed_emails
+                WHERE trash_status = ?
+            """, (legacy_state,)).fetchall()
+            for row in legacy_rows:
+                try:
+                    result = json.loads(row["result_json"])
+                except (TypeError, json.JSONDecodeError):
+                    result = {}
+                summary = str(result.get("summary") or "")
+                status = (
+                    "pending"
+                    if summary.startswith("Descartado pelo filtro local:")
+                    else "trashed"
+                )
+                connection.execute("""
+                    UPDATE processed_emails
+                    SET trash_status = ?
+                    WHERE message_id = ?
+                """, (status, row["message_id"]))
+
     def enqueue(self, messages: list[dict[str, Any]]) -> int:
         """Queue Gmail message metadata, accepting both legacy and snake_case keys."""
         added = 0
@@ -251,12 +288,13 @@ class JobHunterRepository:
         return None
 
     def complete(self, message: dict[str, Any], result: dict[str, Any]) -> None:
+        """Persist the email result before it becomes eligible for Gmail trash."""
         with self._connect() as connection:
             connection.execute("""
                 INSERT OR REPLACE INTO processed_emails (
                     message_id, thread_id, sender, subject, email_date,
-                    is_job_opportunity, confidence, result_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    is_job_opportunity, confidence, result_json, trash_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
             """, (
                 message["id"],
                 message.get("thread_id") or message.get("threadId"),
@@ -275,97 +313,354 @@ class JobHunterRepository:
                 WHERE message_id = ?
             """, (message["id"],))
 
+            if result.get("is_job_opportunity") is not True:
+                return
+
+            fit = result.get("fit_assessment")
+            decision = fit.get("decision") if isinstance(fit, dict) else "review"
+            company = result.get("company")
+            position = result.get("position")
             application_url = result.get("application_url")
-            if (
-                result.get("is_job_opportunity") is True
-                and isinstance(application_url, str)
-                and application_url.strip()
-            ):
-                application_url = canonicalize_application_url(application_url)
-                duplicate = None
-                existing_rows = connection.execute("""
-                    SELECT message_id, application_url, status
-                    FROM application_queue
-                    WHERE message_id != ?
-                """, (message["id"],)).fetchall()
 
-                for existing in existing_rows:
-                    if canonicalize_application_url(existing["application_url"]) == application_url:
-                        duplicate = existing
-                        break
-
-                standalone_status = (
-                    None
-                    if duplicate is not None
-                    else self._standalone_application_status(connection, application_url)
+            if decision != "apply":
+                skipped_status = "not_eligible" if decision == "skip" else "needs_review"
+                reason_code = (
+                    "profile_fit_rejected"
+                    if decision == "skip"
+                    else "profile_fit_not_approved"
                 )
-                if duplicate is not None or standalone_status is not None:
-                    prior_status = (
-                        str(duplicate["status"])
-                        if duplicate is not None
-                        else str(standalone_status)
-                    )
-                    reason_code = (
-                        "duplicate_application_url"
-                        if duplicate is not None
-                        else "prior_standalone_application"
-                    )
-                    source = (
-                        "fila central de candidaturas"
-                        if duplicate is not None
-                        else "histórico de execução anterior"
-                    )
+                reasons = fit.get("reasons", []) if isinstance(fit, dict) else []
+                reason_text = "; ".join(str(item) for item in reasons[:3]) or (
+                    "A avaliação de compatibilidade não aprovou a vaga para candidatura."
+                )
+                insert_application_log(
+                    connection,
+                    message_id=message["id"],
+                    company=company,
+                    position=position,
+                    application_url=application_url,
+                    attempt=0,
+                    event_type="skipped",
+                    stage="profile_fit",
+                    status=skipped_status,
+                    reason_code=reason_code,
+                    reason=reason_text,
+                    suggested_action=(
+                        "Não abrir o portal. A vaga foi mantida no histórico de oportunidades."
+                    ),
+                )
+                return
+
+            if not isinstance(application_url, str) or not application_url.strip():
+                insert_application_log(
+                    connection,
+                    message_id=message["id"],
+                    company=company,
+                    position=position,
+                    application_url=None,
+                    attempt=0,
+                    event_type="skipped",
+                    stage="profile_fit",
+                    status="needs_review",
+                    reason_code="opportunity_without_application_link",
+                    reason="A vaga combina com o perfil, mas o e-mail não contém um link de candidatura válido.",
+                    suggested_action="Manter a oportunidade no histórico; não inventar nem pesquisar outro link nesta etapa.",
+                )
+                return
+
+            application_url = canonicalize_application_url(application_url)
+            duplicate = None
+            existing_rows = connection.execute("""
+                SELECT message_id, application_url, status
+                FROM application_queue
+                WHERE message_id != ?
+            """, (message["id"],)).fetchall()
+
+            for existing in existing_rows:
+                if canonicalize_application_url(existing["application_url"]) == application_url:
+                    duplicate = existing
+                    break
+
+            standalone_status = (
+                None
+                if duplicate is not None
+                else self._standalone_application_status(connection, application_url)
+            )
+            if duplicate is not None or standalone_status is not None:
+                prior_status = (
+                    str(duplicate["status"])
+                    if duplicate is not None
+                    else str(standalone_status)
+                )
+                reason_code = (
+                    "duplicate_application_url"
+                    if duplicate is not None
+                    else "prior_standalone_application"
+                )
+                source = (
+                    "fila central de candidaturas"
+                    if duplicate is not None
+                    else "histórico de execução anterior"
+                )
+                insert_application_log(
+                    connection,
+                    message_id=message["id"],
+                    company=company,
+                    position=position,
+                    application_url=application_url,
+                    attempt=0,
+                    event_type="skipped",
+                    stage="queue_deduplication",
+                    status="skipped",
+                    reason_code=reason_code,
+                    reason=(
+                        "O link da oportunidade já possui registro na "
+                        + source
+                        + " com status "
+                        + prior_status
+                        + "."
+                    ),
+                    suggested_action=(
+                        "Não reenviar. Consultar o registro original antes de qualquer nova tentativa."
+                    ),
+                )
+            else:
+                cursor = connection.execute("""
+                    INSERT OR IGNORE INTO application_queue (
+                        message_id, application_url, company, position, result_json
+                    ) VALUES (?, ?, ?, ?, ?)
+                """, (
+                    message["id"],
+                    application_url,
+                    company,
+                    position,
+                    json.dumps(result, ensure_ascii=False),
+                ))
+                if cursor.rowcount:
                     insert_application_log(
                         connection,
                         message_id=message["id"],
-                        company=result.get("company"),
-                        position=result.get("position"),
+                        company=company,
+                        position=position,
                         application_url=application_url,
                         attempt=0,
-                        event_type="skipped",
-                        stage="queue_deduplication",
-                        status="skipped",
-                        reason_code=reason_code,
-                        reason=(
-                            "O link da oportunidade já possui registro na "
-                            + source
-                            + " com status "
-                            + prior_status
-                            + "."
-                        ),
-                        suggested_action=(
-                            "Não reenviar. Consultar o histórico existente antes "
-                            "de qualquer nova tentativa."
-                        ),
+                        event_type="queued",
+                        stage="queue",
+                        status="pending",
+                        reason_code="application_queued_after_profile_fit",
+                        reason="Oportunidade compatível com o perfil; aprovada na etapa 5 e adicionada à fila.",
+                        suggested_action="A candidatura somente poderá começar em uma etapa posterior, após validação do fluxo de navegação.",
                     )
-                else:
-                    cursor = connection.execute("""
-                        INSERT OR IGNORE INTO application_queue (
-                            message_id, application_url, company, position, result_json
-                        ) VALUES (?, ?, ?, ?, ?)
-                    """, (
-                        message["id"],
-                        application_url,
-                        result.get("company"),
-                        result.get("position"),
-                        json.dumps(result, ensure_ascii=False),
-                    ))
-                    if cursor.rowcount:
-                        insert_application_log(
-                            connection,
-                            message_id=message["id"],
-                            company=result.get("company"),
-                            position=result.get("position"),
-                            application_url=application_url,
-                            attempt=0,
-                            event_type="queued",
-                            stage="queue",
-                            status="pending",
-                            reason_code="application_queued",
-                            reason="Oportunidade adicionada à fila de candidaturas.",
-                            suggested_action="Aguardar a execução da candidatura.",
-                        )
 
+    def mark_email_trashed(self, message_id: str) -> None:
+        with self._connect() as connection:
+            connection.execute("""
+                UPDATE processed_emails
+                SET trash_status = 'trashed'
+                WHERE message_id = ?
+            """, (message_id,))
+
+    def pending_email_trash(self, limit: int = 100) -> list[str]:
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT message_id
+                FROM processed_emails
+                WHERE trash_status = 'pending'
+                ORDER BY analyzed_at ASC
+                LIMIT ?
+            """, (max(1, min(int(limit), 500)),)).fetchall()
+        return [str(row["message_id"]) for row in rows]
+
+    def triage_stats(self) -> dict[str, Any]:
+        """Return analyzed email counts and deduplicated opportunity counts."""
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT message_id, is_job_opportunity, result_json, trash_status
+                FROM processed_emails
+            """).fetchall()
+            app_rows = connection.execute("""
+                SELECT status, COUNT(*) AS total
+                FROM application_queue
+                GROUP BY status
+            """).fetchall()
+
+        stats: dict[str, Any] = {
+            "emails_analyzed": len(rows),
+            "non_opportunities": 0,
+            "opportunity_alerts": 0,
+            "opportunities_identified": 0,
+            "fit_apply": 0,
+            "fit_skip": 0,
+            "fit_review": 0,
+            "fit_unassessed": 0,
+            "opportunities_without_link": 0,
+            "emails_pending_trash": 0,
+            "applications": {row["status"]: row["total"] for row in app_rows},
+        }
+
+        opportunities: dict[tuple[str, ...], dict[str, Any]] = {}
+        for row in rows:
+            if row["trash_status"] == "pending":
+                stats["emails_pending_trash"] += 1
+            if not row["is_job_opportunity"]:
+                stats["non_opportunities"] += 1
+                continue
+
+            stats["opportunity_alerts"] += 1
+            try:
+                result = json.loads(row["result_json"])
+            except (TypeError, json.JSONDecodeError):
+                result = {}
+
+            url = result.get("application_url")
+            company = " ".join(str(result.get("company") or "").casefold().split())
+            position = " ".join(str(result.get("position") or "").casefold().split())
+            if isinstance(url, str) and url.strip():
+                key = ("url", canonicalize_application_url(url))
+                has_link = True
+            elif company and position:
+                key = ("role", company, position)
+                has_link = False
+            else:
+                key = ("message", str(row["message_id"]))
+                has_link = False
+
+            fit = result.get("fit_assessment")
+            decision = fit.get("decision") if isinstance(fit, dict) else None
+            entry = opportunities.setdefault(
+                key,
+                {"decisions": set(), "has_link": False},
+            )
+            if decision in {"apply", "skip", "review"}:
+                entry["decisions"].add(decision)
+            entry["has_link"] = entry["has_link"] or has_link
+
+        stats["opportunities_identified"] = len(opportunities)
+        for opportunity in opportunities.values():
+            decisions = opportunity["decisions"]
+            # If duplicate alerts disagree, prefer the safer classification.
+            if "skip" in decisions:
+                stats["fit_skip"] += 1
+            elif "review" in decisions:
+                stats["fit_review"] += 1
+            elif "apply" in decisions:
+                stats["fit_apply"] += 1
+            else:
+                stats["fit_unassessed"] += 1
+
+            if not opportunity["has_link"]:
+                stats["opportunities_without_link"] += 1
+
+        return stats
+
+    def unassessed_opportunities(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT message_id, result_json
+                FROM processed_emails
+                WHERE is_job_opportunity = 1
+                ORDER BY analyzed_at ASC
+            """).fetchall()
+
+        items = []
+        for row in rows:
+            try:
+                result = json.loads(row["result_json"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+            fit = result.get("fit_assessment")
+            if isinstance(fit, dict) and fit.get("decision") in {"apply", "skip", "review"}:
+                continue
+            items.append({"message_id": row["message_id"], "result": result})
+            if len(items) >= max(1, min(int(limit), 500)):
+                break
+        return items
+
+    def save_opportunity_assessment(
+        self,
+        message_id: str,
+        result: dict[str, Any],
+    ) -> None:
+        fit = result.get("fit_assessment") or {}
+        decision = fit.get("decision")
+        if decision not in {"apply", "skip", "review"}:
+            raise ValueError("A avaliação de compatibilidade precisa ter uma decisão válida.")
+
+        with self._connect() as connection:
+            connection.execute("""
+                UPDATE processed_emails
+                SET result_json = ?
+                WHERE message_id = ? AND is_job_opportunity = 1
+            """, (json.dumps(result, ensure_ascii=False), message_id))
+
+            queue_row = connection.execute("""
+                SELECT application_url, company, position, status
+                FROM application_queue
+                WHERE message_id = ?
+            """, (message_id,)).fetchone()
+
+            if queue_row and queue_row["status"] == "pending":
+                if decision == "apply":
+                    connection.execute("""
+                        UPDATE application_queue
+                        SET result_json = ?, updated_at = CURRENT_TIMESTAMP
+                        WHERE message_id = ?
+                    """, (json.dumps(result, ensure_ascii=False), message_id))
+                else:
+                    new_status = "not_eligible" if decision == "skip" else "needs_review"
+                    reason = "; ".join(str(item) for item in fit.get("reasons", [])[:3])
+                    connection.execute("""
+                        UPDATE application_queue
+                        SET status = ?, last_error = ?, updated_at = CURRENT_TIMESTAMP
+                        WHERE message_id = ?
+                    """, (new_status, reason[:2000], message_id))
+                    insert_application_log(
+                        connection,
+                        message_id=message_id,
+                        company=queue_row["company"],
+                        position=queue_row["position"],
+                        application_url=queue_row["application_url"],
+                        attempt=0,
+                        event_type="skipped",
+                        stage="profile_fit",
+                        status=new_status,
+                        reason_code="profile_fit_rejected" if decision == "skip" else "profile_fit_review",
+                        reason=reason or "A vaga não recebeu aprovação automática na etapa de compatibilidade.",
+                        suggested_action="Não abrir o portal nem iniciar candidatura.",
+                    )
+            elif not queue_row and decision == "apply":
+                application_url = result.get("application_url")
+                if isinstance(application_url, str) and application_url.strip():
+                    application_url = canonicalize_application_url(application_url)
+                    existing_urls = connection.execute("""
+                        SELECT application_url FROM application_queue
+                        WHERE application_url IS NOT NULL
+                    """).fetchall()
+                    duplicate = any(
+                        canonicalize_application_url(row["application_url"]) == application_url
+                        for row in existing_urls
+                    )
+                    prior = self._standalone_application_status(connection, application_url)
+                    if not duplicate and prior is None:
+                        connection.execute("""
+                            INSERT OR IGNORE INTO application_queue (
+                                message_id, application_url, company, position, result_json
+                            ) VALUES (?, ?, ?, ?, ?)
+                        """, (
+                            message_id,
+                            application_url,
+                            result.get("company"),
+                            result.get("position"),
+                            json.dumps(result, ensure_ascii=False),
+                        ))
+
+    def email_summary(self) -> dict[str, int]:
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT status, COUNT(*) AS total
+                FROM email_queue GROUP BY status
+            """).fetchall()
+        return {row["status"]: row["total"] for row in rows}
 
     def mark_failed(self, message_id: str, error: str, retry: bool = True) -> None:
         with self._connect() as connection:
@@ -589,6 +884,10 @@ class JobHunterRepository:
                     continue
 
                 if not isinstance(result, dict):
+                    continue
+
+                fit = result.get("fit_assessment")
+                if not isinstance(fit, dict) or fit.get("decision") != "apply":
                     continue
 
                 url = result.get("application_url")

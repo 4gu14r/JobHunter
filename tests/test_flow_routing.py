@@ -79,6 +79,15 @@ class QueueIntegrationTests(unittest.TestCase):
             second = {"id": "m2", "subject": "vaga", "sender": "a", "date": "d"}
             result = {
                 "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
                 "company": "G4F",
                 "position": "Assistente",
                 "application_url": G4F,
