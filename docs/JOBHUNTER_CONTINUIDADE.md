@@ -307,13 +307,14 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 - Após selecionar região combinada, deve chamar `verify_candidate_location`; para Cidade isolada, `verify_candidate_city`; para Estado/UF separado, `verify_candidate_state`. Só avançar quando o validador retornar `VALID`.
 
 ### Stagehand + Browser Use + Gemini
-- Stagehand Python SDK 4.4.0 é integrado como inspetor somente de leitura, conectado por CDP ao mesmo Chromium local persistente.
+- Stagehand Python SDK 4.5.0 é integrado como inspetor somente de leitura, conectado por CDP ao mesmo Chromium local persistente.
 - Stagehand extrai título, URL, propósito da página, campos visíveis, tipo, obrigatoriedade, valor existente, opções, erros de validação e ações principais. Não clica, não preenche e não envia.
 - Browser Use continua sendo o executor de navegação e interação. O Chromium é iniciado pelo Stagehand local e o Browser Use se conecta ao endpoint CDP; não há Browserbase nem navegador pago.
 - O Stagehand usa Gemini via chave já existente (GOOGLE_API_KEY ou GEMINI_API_KEY), com modelo configurável por JOBHUNTER_STAGEHAND_MODEL (padrão google/gemini-3.8-flash). O Pensador continua usando Gemini pelo ThinkingAgent e recebe o inventário estruturado junto ao relatório do Browser Use.
+- Stagehand 4.x exige websockets 16.x, incompatível com o pin websockets 15.0.1 usado pelo Browser Use 1.0.9. Por isso, Stagehand roda em ambiente isolado .venv-stagehand; nunca instalar seus requisitos no .venv principal.
 - A inspeção é consultiva: se Stagehand falhar, o Browser Use continua com a observação própria e o Pensador não deve tratar a falha de inspeção como intervenção humana.
 - A integração precisa ser validada no WSL com a versão instalada do Stagehand, Browser Use 1.0.9, Chromium e o perfil persistente antes de mesclar. O teste unitário não substitui essa validação real.
-- Instalação: pip install -r requirements.txt. O pacote stagehand==4.4.0 está fixado em requirements.txt.
+- Instalação isolada: python scripts/setup_stagehand.py. O pacote stagehand==4.5.0 está fixado em requirements-stagehand.txt; o ambiente principal permanece inalterado. Sem o ambiente isolado, Browser Use mantém o fallback Chromium próprio.
 
 ### Pensador + Browser Use
 - O Pensador recebe a identidade/localidade canônica do perfil e a observação da página após cada ciclo curto do Browser Use.
