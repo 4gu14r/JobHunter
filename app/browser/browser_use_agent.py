@@ -945,7 +945,7 @@ suposição nem apenas um resumo do plano. Responda em português.
                 else:
                     accepted_password = new_password
                 email_source_match = re.search(
-                    r"(?im)^CREDENTIALS_EMAIL_SOURCE\\s*:\\s*(email_1|email_2|email_3|email_4)\\b",
+                    r"(?im)^CREDENTIALS_EMAIL_SOURCE\s*:\s*(email_1|email_2|email_3|email_4)\b",
                     report,
                 )
                 email_source = email_source_match.group(1) if email_source_match else "email_1"
