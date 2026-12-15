@@ -349,6 +349,8 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 - Browser Use continua sendo o executor de navegação e interação. O Chromium é iniciado pelo Stagehand local em um worker persistente (subprocesso Popen), que permanece vivo durante toda a candidatura porque encerrar o processo proprietário também encerra o Chromium local, mesmo com keep_alive=True. O Browser Use se conecta ao endpoint CDP; ao terminar, o Browser Use fecha o navegador e o StagehandInspector encerra o worker; não há Browserbase nem navegador pago.
 - O Stagehand usa Gemini via chave já existente (GOOGLE_API_KEY ou GEMINI_API_KEY), com modelo configurável por JOBHUNTER_STAGEHAND_MODEL (padrão google/gemini-3.8-flash). O Pensador continua usando Gemini pelo ThinkingAgent e recebe o inventário estruturado junto ao relatório do Browser Use.
 - Stagehand 4.x exige websockets 16.x, incompatível com o pin websockets 15.0.1 usado pelo Browser Use 1.0.9. Por isso, Stagehand roda em ambiente isolado .venv-stagehand; nunca instalar seus requisitos no .venv principal.
+- O Stagehand usa `keep_alive=True` para entregar o Chromium ao Browser Use por CDP. Ao final da candidatura, o encerramento deve reconectar ao CDP e chamar `browser.close()`; `browser.disconnect()` sozinho mantém o Chromium local aberto e bloqueia o próximo uso do mesmo perfil.
+- Se o Chromium falhar ao iniciar, o worker pausa o lote e preserva as próximas vagas pendentes, sem abrir janelas vazias nem repetir chamadas do Pensador.
 - A inspeção é consultiva: se Stagehand falhar, o Browser Use continua com a observação própria e o Pensador não deve tratar a falha de inspeção como intervenção humana.
 - A integração persistente foi mesclada na `develop` pela PR #15 e passou no CI (112 testes). A execução real ainda precisa ser validada no WSL com Stagehand, Browser Use 1.0.9 e Chromium antes de habilitar candidaturas pelo fluxo geral. O teste unitário não substitui essa validação real.
 - Instalação isolada: python scripts/setup_stagehand.py. O pacote stagehand==4.5.0 está fixado em requirements-stagehand.txt; o ambiente principal permanece inalterado. Sem o ambiente isolado, Browser Use mantém o fallback Chromium próprio.
@@ -488,5 +490,17 @@ O dispatcher de `process_pending_applications` foi conectado ao `BrowserUseAgent
 - O worker marca cada tentativa como `processing` antes de abrir o portal e registra o resultado em `application_queue` e `application_logs`.
 - Após interrupção abrupta, o registro vai para `needs_review`; nunca é reenviado automaticamente. `uncertain`, `draft_saved`, `failed` e `needs_review` também não voltam à fila por conta própria.
 - A falha técnica de uma candidatura é registrada e o worker tenta a próxima. CAPTCHA/verificação humana pausa o lote imediatamente, sem iniciar outra vaga.
+- Falha na inicialização do Chromium é diferente de falha de portal: pausa o lote inteiro e deixa as próximas vagas pendentes. `--retry-browser-startup-failures` reabre somente registros `failed` cujo relatório comprova que o executor não obteve inventário/estado da página ou marca `BROWSER_STARTUP_FAILED: YES`. Não reabre envios ambíguos.
 - O envio final está autorizado pelas regras do perfil e pela autorização expressa registrada neste documento. O executor deve enviar uma única vez e confirmar o estado real do portal.
 - O comando não deve ser colocado no timer periódico. O comando padrão de monitoramento de e-mails continua sem `--apply`/ `--apply-pending`.
+
+
+## Correção do ciclo de vida do Chromium — 15/12/2026
+
+- O Chromium iniciado pelo Stagehand é compartilhado com Browser Use via CDP.
+- `disconnect()` apenas encerra a conexão Stagehand e não fecha o Chromium local. O worker de limpeza precisa reconectar ao mesmo CDP e chamar `close()` explicitamente antes de terminar o processo proprietário.
+- Quando o Stagehand está instalado e a inicialização falha, o erro é exposto; não há fallback silencioso para outro Chromium usando o mesmo perfil.
+- O dispatcher pausa o lote ao detectar erro de inicialização, preservando as demais candidaturas em `pending`.
+- Para recuperar somente registros cuja falha ocorreu antes de obter estado da página:
+  `python scripts/process_inbox.py --retry-browser-startup-failures --application-limit 6`.
+- O comando não reabre resultados `uncertain`, envios ambíguos, rascunhos, CAPTCHA ou registros `needs_review`.
