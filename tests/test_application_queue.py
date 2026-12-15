@@ -320,8 +320,8 @@ class ApplicationQueueTests(unittest.TestCase):
             message["id"],
             "needs_intervention",
             report=(
-                "STATUS: needs_intervention\\n"
-                "Portal: EY Careers (SuccessFactors)\\n"
+                "STATUS: needs_intervention\n"
+                "Portal: EY Careers (SuccessFactors)\n"
                 "Pendências: Domínio career5.successfactors.eu não autorizado."
             ),
         )
