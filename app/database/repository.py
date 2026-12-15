@@ -266,7 +266,7 @@ class JobHunterRepository:
                         reason_code="duplicate_application_url",
                         reason=(
                             "O link da oportunidade já existe na fila de candidaturas "
-                                                       "com status "
+                            "com status "
                             + str(duplicate["status"])
                             + "."
                         ),
@@ -483,7 +483,7 @@ class JobHunterRepository:
                 ORDER BY p.confidence DESC, p.analyzed_at DESC
             """).fetchall()
 
-                existing_urls = {
+            existing_urls = {
                 canonicalize_application_url(row["application_url"])
                 for row in connection.execute("""
                     SELECT application_url FROM application_queue
