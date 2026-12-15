@@ -341,7 +341,7 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 ### Testes adicionados
 - `tests/test_profile_field_interpreter.py`: nome composto, separação primeiro nome/sobrenome, campo desconhecido e desambiguação Brasília/DF.
 - `tests/test_credential_vault_candidates.py`: armazenamento criptografado e limite de duas senhas.
-- Executar `python -m pytest -q` e validar Chromium real antes de integrar/mesclar. Não considerar a implementação validada apenas por abrir a PR.
+- Executar `python -m unittest discover -s tests -v` e validar Chromium real antes de integrar/mesclar. Não considerar a implementação validada apenas por abrir a PR.
 
 
 ## Atualização — adaptador universal ATS e Empregare
@@ -368,12 +368,13 @@ Para **toda PR de desenvolvimento** destinada a `develop`:
 Bloco-base pós-merge:
 
 ```bash
+set -e
 cd ~/projects/JobHunter
 git fetch origin
 git switch develop
 git pull --ff-only origin develop
 source .venv/bin/activate
-python -m pytest -q
+python -m unittest discover -s tests -v
 python scripts/process_inbox.py --watch --interval 300 --max-results 100
 ```
 
