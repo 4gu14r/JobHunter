@@ -167,18 +167,14 @@ def reassess_existing_opportunities(
 
 
 def process_pending_applications(repository, limit: int = 1) -> None:
-    """Apply queued vacancies one at a time; never replay interrupted submissions."""
-    from app.browser.browser_use_agent import BrowserUseAgent
-
+    """Audit the approved queue without starting phases 6/7 in this release."""
     recovered = repository.recover_interrupted_applications()
     if recovered:
         logging.warning(
             "Candidaturas interrompidas movidas para needs_review: %s", recovered
         )
 
-    agent = None
     processed = 0
-
     while processed < limit:
         item = repository.next_pending_application()
         if item is None:
@@ -188,28 +184,7 @@ def process_pending_applications(repository, limit: int = 1) -> None:
         company = item.get("company") or "Empresa não identificada"
         position = item.get("position") or "Cargo não identificado"
 
-        fit = item.get("result", {}).get("fit_assessment", {})
-        if not isinstance(fit, dict) or fit.get("decision") != "apply":
-            repository.finish_application(
-                message_id,
-                "needs_review",
-                report=(
-                    "STATUS: needs_review\n"
-                    "A vaga ainda não foi aprovada na etapa 5 de compatibilidade com o perfil. "
-                    "Nenhum navegador foi iniciado."
-                ),
-            )
-            logging.warning(
-                "Candidatura bloqueada: vaga sem aprovação de compatibilidade do perfil | %s | %s",
-                company,
-                position,
-            )
-            processed += 1
-            continue
-
-        # Uma mesma vaga pode chegar por alertas/e-mails diferentes. A chave
-        # message_id impede apenas o mesmo e-mail de ser processado duas vezes;
-        # por isso, a URL canônica também precisa ser verificada no worker.
+        # Keep the duplicate barrier active even while browser execution is paused.
         prior_status = repository.blocking_status_for_url(
             item["application_url"],
             exclude_message_id=message_id,
@@ -218,9 +193,8 @@ def process_pending_applications(repository, limit: int = 1) -> None:
             duplicate_report = (
                 "STATUS: needs_review\n"
                 "DUPLICATE_APPLICATION_URL: YES\n"
-                "Pendências: Já existe outro registro para a mesma URL canônica "
-                f"com status {prior_status}. Nenhuma ação de navegador foi iniciada. "
-                "Consultar o registro original antes de qualquer nova tentativa."
+                "Já existe outro registro para a mesma URL canônica "
+                f"com status {prior_status}. Nenhuma ação de navegador foi iniciada."
             )
             repository.finish_application(
                 message_id,
@@ -236,50 +210,39 @@ def process_pending_applications(repository, limit: int = 1) -> None:
             processed += 1
             continue
 
-        logging.info("Iniciando candidatura: %s | %s", company, position)
-        if not repository.mark_application_processing(message_id):
-            logging.warning(
-                "Candidatura %s não foi assumida por este worker; ignorando.",
+        fit = item.get("result", {}).get("fit_assessment", {})
+        if not isinstance(fit, dict) or fit.get("decision") != "apply":
+            repository.finish_application(
                 message_id,
+                "needs_review",
+                report=(
+                    "STATUS: needs_review\n"
+                    "A vaga ainda não foi aprovada na etapa 5 de compatibilidade com o perfil. "
+                    "Nenhum navegador foi iniciado."
+                ),
+            )
+            logging.warning(
+                "Candidatura bloqueada: vaga sem aprovação de compatibilidade | %s | %s",
+                company,
+                position,
             )
             processed += 1
             continue
 
-        try:
-            if agent is None:
-                agent = BrowserUseAgent()
-            # O pensador recebe padrões agregados do SQLite para evitar repetir
-            # estratégias que já falharam neste portal.
-            failure_insights = repository.application_failure_insights(limit=10)
-            outcome = agent.apply_to_vacancy(
-                item["application_url"],
-                item["result"],
-                failure_insights=failure_insights,
-            )
-            status = outcome.get("status", "uncertain")
-            report = outcome.get("report", "")
-            repository.finish_application(message_id, status, report=report)
+        # The user explicitly requested phase 5 first. Even if an old systemd
+        # timer passes --apply, phases 6/7 must not start until separately built.
+        logging.info(
+            "Etapa 5 aprovada: %s | %s. Execução de portal/formulário (etapas 6/7) "
+            "permanece desativada nesta entrega; vaga mantida como pending.",
+            company,
+            position,
+        )
+        return
 
-            logging.info("Resultado da candidatura: %s | %s", status, position)
-            if report:
-                logging.info("Relatório do agente: %s", report[:5000])
-
-        except KeyboardInterrupt:
-            # Leave the row as processing; next run moves it to needs_review
-            # instead of risking a duplicate submission.
-            raise
-        except Exception as error:
-            repository.finish_application(
-                message_id,
-                "failed",
-                report="A execução do navegador falhou antes de confirmar o resultado.",
-                error=f"{type(error).__name__}: {error}",
-            )
-            logging.exception("Falha na candidatura: %s", position)
-
-        processed += 1
-
-    logging.info("Estado da fila de candidaturas: %s", repository.application_stats())
+    logging.info(
+        "Auditoria da fila concluída sem abrir navegador. Estados: %s",
+        repository.application_stats(),
+    )
 
 
 def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled=False, application_limit=1, candidate_profile=None):
@@ -424,7 +387,7 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
         process_pending_applications(repository, limit=application_limit)
     else:
         logging.info(
-            "Candidaturas aguardando execução: %s. Use --apply para iniciar.",
+            "Candidaturas aprovadas ficam registradas como pending; as etapas 6/7 ainda não estão habilitadas.",
             repository.application_stats(),
         )
 
@@ -441,7 +404,7 @@ def main():
     parser.add_argument(
         "--apply",
         action="store_true",
-        help="Executa candidaturas das oportunidades novas, uma por vez.",
+        help="Audita oportunidades aprovadas; as etapas 6/7 de candidatura estão desativadas nesta entrega.",
     )
     parser.add_argument(
         "--application-limit",
