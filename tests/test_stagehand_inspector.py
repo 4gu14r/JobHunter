@@ -55,11 +55,11 @@ class StagehandInspectorTests(unittest.TestCase):
             root = Path(temporary_directory)
             worker_script = root / "worker.py"
             worker_script.write_text(
-                "import json\\n"
-                "import time\\n"
-                "print(json.dumps({'available': True, 'cdp_url': 'http://127.0.0.1:9333'}), flush=True)\\n"
-                "while True:\\n"
-                "    time.sleep(1)\\n",
+                "import json\n"
+                "import time\n"
+                "print(json.dumps({'available': True, 'cdp_url': 'http://127.0.0.1:9333'}), flush=True)\n"
+                "while True:\n"
+                "    time.sleep(1)\n",
                 encoding="utf-8",
             )
 
