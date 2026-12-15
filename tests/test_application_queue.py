@@ -56,6 +56,15 @@ class ApplicationQueueTests(unittest.TestCase):
 
         result = {
             "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
             "confidence": 95,
             "company": "Empresa Exemplo",
             "position": "Analista",
@@ -78,6 +87,15 @@ class ApplicationQueueTests(unittest.TestCase):
         self.repository.mark_processing(message["id"])
         self.repository.complete(message, {
             "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
             "company": "Empresa",
             "position": "Cargo",
             "application_url": "HTTPS://JOBS.EXAMPLE.COM:443/vacancy/123/#apply",
@@ -96,6 +114,15 @@ class ApplicationQueueTests(unittest.TestCase):
         self.repository.mark_processing(message["id"])
         self.repository.complete(message, {
             "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
             "company": "Empresa",
             "position": "Cargo",
             "application_url": "https://jobs.example.com/vacancy/123/",
@@ -123,6 +150,15 @@ class ApplicationQueueTests(unittest.TestCase):
         self.repository.mark_processing(message["id"])
         self.repository.complete(message, {
             "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
             "company": "Empresa",
             "position": "Cargo",
             "application_url": "https://jobs.example.com/vacancy/789",
@@ -143,6 +179,15 @@ class ApplicationQueueTests(unittest.TestCase):
         self.repository.mark_processing(message["id"])
         self.repository.complete(message, {
             "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
             "company": "Empresa",
             "position": "Cargo",
             "application_url": "https://jobs.example.com/vacancy/claim",
@@ -158,6 +203,15 @@ class ApplicationQueueTests(unittest.TestCase):
         self.repository.mark_processing("email-3")
         self.repository.complete(message, {
             "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
             "company": "Empresa",
             "position": "Cargo",
             "application_url": "https://jobs.example.com/123",
@@ -181,6 +235,15 @@ class ApplicationQueueTests(unittest.TestCase):
         self.repository.mark_processing(message["id"])
         self.repository.complete(message, {
             "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
             "company": "Empresa Exemplo",
             "position": "Analista",
             "application_url": "https://jobs.example.com/apply/123",
@@ -222,6 +285,15 @@ class ApplicationQueueTests(unittest.TestCase):
         self.repository.mark_processing(message["id"])
         self.repository.complete(message, {
             "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
             "company": "Empresa Exemplo",
             "position": "Analista",
             "application_url": "https://jobs.example.com/apply/124",
@@ -260,6 +332,15 @@ class ApplicationQueueTests(unittest.TestCase):
         self.repository.mark_processing(message["id"])
         self.repository.complete(message, {
             "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
             "company": "Empresa Exemplo",
             "position": "Analista",
             "application_url": "https://jobs.example.com/apply/125",
@@ -288,6 +369,15 @@ class ApplicationQueueTests(unittest.TestCase):
             self.repository.mark_processing(message["id"])
             self.repository.complete(message, {
                 "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
                 "company": "Empresa",
                 "position": "Analista",
                 "application_url": (
@@ -311,6 +401,15 @@ class ApplicationQueueTests(unittest.TestCase):
         self.repository.mark_processing(message["id"])
         self.repository.complete(message, {
             "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
             "company": "EY",
             "position": "Analista",
             "application_url": "https://www.linkedin.com/comm/jobs/view/123",
@@ -382,6 +481,15 @@ class ApplicationQueueTests(unittest.TestCase):
 
         self.repository.complete(message, {
             "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
             "company": "G4F",
             "position": "Assistente Técnico Administrativo",
             "application_url": registered_url,
