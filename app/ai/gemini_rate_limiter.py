@@ -76,41 +76,59 @@ async def acquire_request_slot() -> None:
     await asyncio.to_thread(acquire_request_slot_sync)
 
 
-def is_rate_limit_error(error: Exception) -> bool:
-    current = error
+def _http_status(error: Exception) -> int | None:
+    """Read HTTP status from common SDK attributes, causes, or Google error text."""
+    current: Exception | None = error
 
-    for _ in range(4):
-        status = getattr(current, "status_code", None)
-        if status == 429:
-            return True
-
-        response = getattr(current, "response", None)
-        if getattr(response, "status_code", None) == 429:
-            return True
-
-        message = str(current).lower()
-        if any(term in message for term in (
-            "429",
-            "resource_exhausted",
-            "rate limit",
-            "quota exceeded",
-        )):
-            return True
-
-        current = getattr(current, "__cause__", None)
+    for _ in range(5):
         if current is None:
             break
 
-    return False
+        candidates = (
+            getattr(current, "status_code", None),
+            getattr(current, "code", None),
+            getattr(getattr(current, "response", None), "status_code", None),
+        )
+        for candidate in candidates:
+            try:
+                status = int(candidate)
+            except (TypeError, ValueError):
+                continue
+            if status in (429, 503):
+                return status
+
+        message = str(current).lower()
+        if re.search(r"\\b429\\b", message) or any(term in message for term in (
+            "resource_exhausted", "quota exceeded", "rate limit",
+        )):
+            return 429
+        if re.search(r"\\b503\\b", message) or "service unavailable" in message:
+            return 503
+        if "unavailable" in message and ("google" in message or "gemini" in message):
+            return 503
+
+        current = getattr(current, "__cause__", None)
+
+    return None
 
 
-def retry_delay(error: Exception) -> float:
+def is_rate_limit_error(error: Exception) -> bool:
+    """Compatibility helper for callers interested specifically in HTTP 429."""
+    return _http_status(error) == 429
+
+
+def is_retryable_error(error: Exception) -> bool:
+    """Gemini transient errors that may be retried under the shared limiter."""
+    return _http_status(error) in (429, 503)
+
+
+def retry_delay(error: Exception, attempt: int = 0) -> float:
     message = str(error)
 
     patterns = (
-        r"retry in\s+([\d.]+)\s*s",
-        r"retryDelay['\"]?\s*[:=]\s*['\"]?([\d.]+)\s*s",
-        r"retry after\s+([\d.]+)",
+        r"retry in\\s+([\\d.]+)\\s*s",
+        r"retryDelay['\\"]?\\s*[:=]\\s*['\\"]?([\\d.]+)\\s*s",
+        r"retry after\\s+([\\d.]+)",
     )
 
     for pattern in patterns:
@@ -118,7 +136,12 @@ def retry_delay(error: Exception) -> float:
         if match:
             return max(10.0, float(match.group(1)) + 3.0)
 
-    return 60.0
+    status = _http_status(error)
+    if status == 503:
+        # 503 is service overload/unavailability: 15s, 30s, 60s...
+        return min(15.0 * (2 ** max(0, attempt)), 120.0)
+    # Keep a conservative default for 429 when the provider omits Retry-After.
+    return min(60.0 * (2 ** max(0, attempt)), 300.0)
 
 
 def defer_requests(seconds: float) -> None:
@@ -153,41 +176,34 @@ def call_with_retry_sync(operation):
             return operation()
 
         except Exception as error:
-            current = error
-            status = None
-
-            for _ in range(4):
-                status = getattr(current, "status_code", None)
-
-                if status is None:
-                    response = getattr(current, "response", None)
-                    status = getattr(response, "status_code", None)
-
-                if status in (429, 503):
-                    break
-
-                current = getattr(current, "__cause__", None)
-                if current is None:
-                    break
-
+            status = _http_status(error)
             if status not in (429, 503):
                 raise
 
             if attempt >= MAX_RETRIES:
                 raise
 
-            delay = retry_delay(error) if status == 429 else 15.0
+            delay = retry_delay(error, attempt)
+            logger.warning(
+                "Gemini HTTP %s: aguardando %.1f segundos antes da retentativa %d/%d.",
+                status,
+                delay,
+                attempt + 1,
+                MAX_RETRIES,
+            )
             defer_requests(delay)
 
     raise RuntimeError("Limite de tentativas do Gemini atingido.")
 
 
-async def _wait_after_rate_limit(error: Exception, attempt: int) -> None:
-    delay = retry_delay(error)
+async def _wait_after_retryable_error(error: Exception, attempt: int) -> None:
+    status = _http_status(error) or 0
+    delay = retry_delay(error, attempt)
     defer_requests(delay)
 
     logger.warning(
-        "Gemini 429: aguardando %.1f segundos. Tentativa %d/%d.",
+        "Gemini HTTP %s: aguardando %.1f segundos. Tentativa %d/%d.",
+        status,
         delay,
         attempt + 1,
         MAX_RETRIES + 1,
@@ -215,13 +231,13 @@ class RateLimitedGoogleModel(GoogleModel):
                     model_request_parameters,
                 )
             except Exception as error:
-                if not is_rate_limit_error(error):
+                if not is_retryable_error(error):
                     raise
 
                 if attempt >= MAX_RETRIES:
                     raise
 
-                await _wait_after_rate_limit(error, attempt)
+                await _wait_after_retryable_error(error, attempt)
 
         raise RuntimeError("Limite de tentativas do Gemini atingido.")
 
