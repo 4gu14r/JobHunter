@@ -99,7 +99,7 @@ class DuplicateApplicationExecutionGuardTests(unittest.TestCase):
             agent = agent_class.return_value
             agent.apply_to_vacancy.return_value = {
                 "status": "submitted_confirmed",
-                "report": "STATUS: submitted_confirmed\\nConfirmação visível no portal.",
+                "report": "STATUS: submitted_confirmed\nConfirmação visível no portal.",
             }
             process_pending_applications(self.repository, limit=1)
 
@@ -220,7 +220,7 @@ class DuplicateApplicationExecutionGuardTests(unittest.TestCase):
             agent = agent_class.return_value
             agent.apply_to_vacancy.return_value = {
                 "status": "needs_intervention",
-                "report": "STATUS: needs_intervention\\nCAPTCHA_DETECTED: YES",
+                "report": "STATUS: needs_intervention\nCAPTCHA_DETECTED: YES",
             }
             process_pending_applications(self.repository, limit=2)
 
