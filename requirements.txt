@@ -40,3 +40,4 @@ urllib3==2.8.0
 websockets==15.0.1
 browser-use[google]==1.0.9
 playwright==1.57.0
+stagehand==4.4.0
