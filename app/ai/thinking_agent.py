@@ -149,17 +149,26 @@ REGRAS DE DECISÃO:
 - stop_closed somente com evidência explícita de vaga encerrada, expirada,
   removida ou não aceitando candidaturas. Inclua em evidence um trecho literal
   curto da observação que sustente isso.
-- stop_for_human para CAPTCHA, verificação humana, consentimento/declaração legal
-  que exige decisão do candidato ou dado pessoal obrigatório desconhecido.
-  Inclua evidência literal da observação.
+- stop_for_human exclusivamente para CAPTCHA ou desafio explícito de
+  verificação humana. Inclua evidência literal da observação.
+- Nunca use stop_for_human para termos, privacidade, consentimentos obrigatórios,
+  declarações de veracidade baseadas no perfil ou dados pessoais ausentes.
+  Esses aceites obrigatórios foram autorizados pelo candidato. Dados pessoais
+  devem vir do perfil/documentos autorizados; se um fato obrigatório estiver
+  ausente, o executor deve bloquear somente essa candidatura sem perguntar ao
+  usuário e seguir para a próxima vaga.
 - Código de verificação enviado ao Gmail pode ser lido e usado pelo executor
   com find_email_verification_code, pois o candidato autorizou expressamente
   esse acesso. Não solicite o código ao candidato se ele estiver no Gmail.
   Pare apenas se o código/link não puder ser localizado com segurança.
 - stop_uncertain quando não for possível confirmar que continua na mesma vaga.
-- Nunca autorize envio final, aceite legal, CAPTCHA, pagamento ou criação
-  de dados pessoais. Código de e-mail autorizado é exceção: o executor pode
-  buscá-lo no Gmail e inseri-lo apenas no fluxo de autenticação do mesmo portal.
+- O envio final e os aceites obrigatórios de termos/privacidade e de
+  veracidade dos dados existentes no perfil foram autorizados pelo candidato.
+  O executor pode realizá-los sem nova confirmação. Nunca autorize CAPTCHA,
+  pagamento, marketing opcional ou criação/invenção de fatos pessoais.
+  Se faltar um fato obrigatório no perfil, bloqueie somente essa candidatura,
+  sem solicitar intervenção. Código de e-mail autorizado é exceção: o executor
+  pode buscá-lo no Gmail e inseri-lo apenas no fluxo de autenticação do portal.
   Não gere comandos, seletores, JavaScript ou Python.
 - max_navigation_hops deve ficar entre 0 e 8.
 
