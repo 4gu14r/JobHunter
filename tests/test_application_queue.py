@@ -191,8 +191,8 @@ class ApplicationQueueTests(unittest.TestCase):
             message["id"],
             "needs_intervention",
             report=(
-                "STATUS: needs_intervention\\n"
-                "Portal: https://jobs.example.com\\n"
+                "STATUS: needs_intervention\n"
+                "Portal: https://jobs.example.com\n"
                 "Pendências: O portal exige código de verificação enviado por e-mail."
             ),
         )
@@ -232,7 +232,7 @@ class ApplicationQueueTests(unittest.TestCase):
             message["id"],
             "failed",
             report=(
-                "STATUS: failed\\n"
+                "STATUS: failed\n"
                 "Pendências: token: TOP_SECRET_VALUE; contato joao@example.com."
             ),
         )
@@ -268,7 +268,7 @@ class ApplicationQueueTests(unittest.TestCase):
         self.repository.finish_application(
             message["id"],
             "registered_in_progress",
-            report="STATUS: registered_in_progress\\nPortal: https://jobs.example.com",
+            report="STATUS: registered_in_progress\nPortal: https://jobs.example.com",
         )
 
         event = self.repository.list_application_logs(
