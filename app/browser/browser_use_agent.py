@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from dotenv import load_dotenv
 from browser_use import Agent, Browser
 from app.ai.gemini_rate_limiter import create_rate_limited_google_model
+from app.ai.thinking_agent import ThinkingAgent
 from app.applications.browser_tools import create_application_tools
 from app.profile.profile_store import load_profile
 from app.profile.resume_selector import select_resume
@@ -32,6 +33,8 @@ def validate_application_url(url: str) -> str:
         raise ValueError("Link vazio.")
 
     url = url.strip()
+    if any(ord(char) < 32 or ord(char) == 127 for char in url):
+        raise ValueError("O link contém caracteres de controle.")
     parsed = urlsplit(url)
 
     if parsed.scheme.lower() != "https" or not parsed.hostname:
@@ -154,7 +157,12 @@ Responda em português e não invente informações.
 
         return str(report)
 
-    def apply_to_vacancy(self, url: str, vacancy: dict) -> dict[str, str]:
+    def apply_to_vacancy(
+        self,
+        url: str,
+        vacancy: dict,
+        failure_insights: list[dict] | None = None,
+    ) -> dict[str, str]:
         """Executa candidatura com cadastro/login autônomos e pausa humana para CAPTCHA."""
         import sys
 
@@ -323,8 +331,34 @@ Continue a candidatura respeitando todas as regras anteriores.
             return report
 
         try:
+            thinker = ThinkingAgent()
+            initial_plan = thinker.plan_next_step(
+                original_url=safe_url,
+                vacancy=application_data,
+                stage="portal_discovery",
+                observation="O navegador ainda não abriu nenhuma página desta candidatura.",
+                failure_insights=failure_insights,
+            )
+            if initial_plan.action != "open_original_url":
+                return {
+                    "status": "needs_intervention",
+                    "report": (
+                        "STATUS: needs_intervention\n"
+                        "O agente pensador não autorizou abrir a URL original. "
+                        + initial_plan.reason
+                    ),
+                    "application_url": safe_url,
+                    "resume_path": str(resume_path or ""),
+                }
+
             discovery_task = f"""
-Você é o agente de navegação do JobHunter.
+Você é o EXECUTOR de navegação do JobHunter. O agente pensador já definiu o plano.
+PLANO ESTRUTURADO:
+{json.dumps(initial_plan.model_dump(), ensure_ascii=False, indent=2)}
+
+Você deve abrir exatamente a URL original indicada no plano.
+Siga no máximo {initial_plan.max_navigation_hops} redirecionamentos/navegações relacionados à mesma vaga.
+Não substitua por pesquisa genérica, outra vaga ou página inicial.
 
 VAGA:
 {json.dumps(application_data, ensure_ascii=False, indent=2)}
@@ -420,6 +454,49 @@ Responda em português.
                     "resume_path": str(resume_path or ""),
                 }
 
+            next_plan = thinker.plan_next_step(
+                original_url=safe_url,
+                vacancy=application_data,
+                stage="after_portal_discovery",
+                observation=discovery_report,
+                failure_insights=failure_insights,
+            )
+
+            if next_plan.action == "stop_closed":
+                return {
+                    "status": "failed",
+                    "report": (
+                        "STATUS: failed\n"
+                        "O agente pensador identificou evidência de vaga encerrada: "
+                        + next_plan.evidence
+                    ),
+                    "application_url": safe_url,
+                    "resume_path": str(resume_path or ""),
+                }
+
+            if next_plan.action in ("stop_for_human", "stop_uncertain"):
+                return {
+                    "status": "needs_intervention",
+                    "report": (
+                        "STATUS: needs_intervention\n"
+                        + next_plan.reason
+                        + ("\nEvidência: " + next_plan.evidence if next_plan.evidence else "")
+                    ),
+                    "application_url": safe_url,
+                    "resume_path": str(resume_path or ""),
+                }
+
+            if next_plan.action != "continue_same_application":
+                return {
+                    "status": "needs_intervention",
+                    "report": (
+                        "STATUS: needs_intervention\n"
+                        "O plano não autorizou continuar na mesma candidatura."
+                    ),
+                    "application_url": safe_url,
+                    "resume_path": str(resume_path or ""),
+                }
+
             existing_credential = vault.get(portal_host)
             new_password = generate_password()
 
@@ -481,6 +558,12 @@ JUSTIFICATIVA DO CURRÍCULO:
 DESTINOS IDENTIFICADOS:
 PORTAL_ORIGIN: {portal_origin}
 AUTH_ORIGIN: {auth_origin}
+
+PLANO DO AGENTE PENSADOR:
+{json.dumps(next_plan.model_dump(), ensure_ascii=False, indent=2)}
+
+Continue exclusivamente a mesma vaga vinculada à URL original.
+O plano não autoriza envio final nem substitui as regras de segurança abaixo.
 
 ESTADO DO COFRE:
 {vault_state}

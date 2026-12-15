@@ -16,7 +16,7 @@ class GeminiClient:
         api_key = os.getenv("GEMINI_API_KEY")
         self.model = os.getenv(
             "GEMINI_MODEL",
-            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
         )
 
         if not api_key:

@@ -20,7 +20,7 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 CREDENTIALS_PATH = BASE_DIR / "secrets" / "gmail_oauth_client.json"
 TOKEN_PATH = BASE_DIR / "secrets" / "gmail_token.json"
 
-SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
+SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
 
 
 class _EmailHTMLParser(HTMLParser):
@@ -82,6 +82,11 @@ class GmailConnector:
             except (ValueError, OSError):
                 TOKEN_PATH.unlink(missing_ok=True)
 
+        # O token antigo pode ter apenas gmail.readonly. Nesse caso, solicitar
+        # novo consentimento para gmail.modify sem apagar o token antes da troca.
+        if credentials and not credentials.has_scopes(SCOPES):
+            credentials = None
+
         if credentials and credentials.expired and credentials.refresh_token:
             try:
                 credentials.refresh(Request())
@@ -129,6 +134,19 @@ class GmailConnector:
         if self._service is None:
             return self.connect()
         return self._service
+
+    def trash_message(self, message_id: str) -> dict[str, Any]:
+        """Move uma mensagem para a Lixeira; não realiza exclusão permanente."""
+        if not message_id or not str(message_id).strip():
+            raise ValueError("message_id é obrigatório.")
+
+        return (
+            self._get_service()
+            .users()
+            .messages()
+            .trash(userId="me", id=message_id)
+            .execute()
+        )
 
     def get_profile(self) -> dict[str, Any]:
         return (
