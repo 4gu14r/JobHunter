@@ -109,6 +109,38 @@ class ThinkingAgentTests(unittest.TestCase):
         self.assertIn("selector_not_found", prompt)
         self.assertIn("jobs.example.com", prompt)
 
+    def test_thinker_receives_stagehand_inventory_and_professional_profile(self):
+        self.gemini.generate_text.return_value = (
+            '{"stage":"after_executor_step","action":"continue_same_application",'
+            '"original_url":"https://jobs.example.com/vaga/123",'
+            '"reason":"O campo atual pode ser respondido com o perfil.",'
+            '"evidence":"","max_navigation_hops":0,'
+            '"next_step":"Responder ao campo usando a experiência administrativa documentada."}'
+        )
+
+        self.agent.plan_next_step(
+            original_url=self.url,
+            vacancy=self.vacancy,
+            stage="after_executor_step",
+            observation=(
+                'STAGEHAND_PAGE_INVENTORY: {"fields":[{"label":"Experiência",'
+                '"field_type":"textarea","required":true}]}'
+            ),
+            candidate_context={
+                "name": {"first_name": "João Vitor"},
+                "professional_profile": {
+                    "experience": [{"company": "Empresa documentada", "role": "Assistente"}],
+                    "skills": ["Excel"],
+                },
+            },
+        )
+
+        prompt = self.gemini.generate_text.call_args.args[0]
+        self.assertIn("STAGEHAND_PAGE_INVENTORY", prompt)
+        self.assertIn("Empresa documentada", prompt)
+        self.assertIn("competências transferíveis", prompt)
+        self.assertIn("não fabrique valores", prompt)
+
     def test_gemini_error_uses_safe_stage_fallback(self):
         self.gemini.generate_text.side_effect = RuntimeError("quota unavailable")
 
