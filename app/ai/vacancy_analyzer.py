@@ -50,10 +50,13 @@ POLÍTICA DE NÍVEL DEFINIDA PELO CANDIDATO:
   certificação ou resultados.
 - Decisão "apply" significa somente que a vaga passou pela triagem de perfil.
   NÃO significa abrir o portal ou iniciar candidatura nesta etapa.
-- Use "review" se faltarem dados para uma decisão segura. "review" não solicita
+- Use "review" se faltarem dados para uma decisão segura, inclusive quando
+  não for possível concluir se o nível real é Júnior ou Pleno. "review" não solicita
   intervenção ao usuário e não coloca a vaga na fila de candidaturas.
-- Use "skip" quando a vaga estiver fora do perfil ou acima do nível aceito.
-- Só marque "apply" com match_score >= 65 e confidence >= 0.65.
+- Use "skip" quando a vaga estiver fora do perfil, acima do nível aceito ou for
+  trainee/estágio/sênior/lead/staff/principal.
+- Só marque "apply" quando a vaga for efetivamente Júnior ou Pleno,
+  com match_score >= 65 e confidence >= 0.65.
 
 PERFIL PROFISSIONAL (sem nome, contato ou endereço):
 {json.dumps(profile_summary, ensure_ascii=False, default=str)}
