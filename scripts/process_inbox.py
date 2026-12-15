@@ -491,8 +491,8 @@ def process_pending_applications(repository, limit: int = 1) -> None:
                 message_id,
                 "failed",
                 report=(
-                    "STATUS: failed\\n"
-                    "BROWSER_STARTUP_FAILED: YES\\n"
+                    "STATUS: failed\n"
+                    "BROWSER_STARTUP_FAILED: YES\n"
                     "O Chromium não iniciou corretamente. A fila foi pausada "
                     "para não abrir outras janelas vazias nem consumir novas chamadas Gemini."
                 ),
