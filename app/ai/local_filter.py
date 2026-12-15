@@ -118,6 +118,10 @@ def classify_email(subject: str, sender: str) -> str | None:
             r"\bblack friday\b",
             r"\boferta exclusiva\b",
             r"\bcupom de desconto\b",
+            r"\bpassagens?\s+a[eé]reas?\b",
+            r"\bpromo[çc][ãa]o\b.*\b(passagens?|viagens?|voos?)\b",
+            r"\bflight deals?\b",
+            r"\btravel deals?\b",
         ],
     }
 
