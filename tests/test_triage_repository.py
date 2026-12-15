@@ -86,20 +86,32 @@ class TriageRepositoryTests(unittest.TestCase):
                     result_json TEXT NOT NULL
                 )
             """)
-            connection.execute("""
+            connection.executemany("""
                 INSERT INTO processed_emails (
                     message_id, is_job_opportunity, result_json
-                ) VALUES ('legacy-email', 0, '{}')
-            """)
+                ) VALUES (?, 0, ?)
+            """, [
+                (
+                    "legacy-filtered",
+                    json.dumps({"summary": "Descartado pelo filtro local: marketing."}),
+                ),
+                (
+                    "legacy-analyzed",
+                    json.dumps({"summary": "Não é uma oportunidade de emprego."}),
+                ),
+            ])
 
         migrated = JobHunterRepository(db_path)
-        self.assertEqual(migrated.pending_email_trash(), ["legacy-email"])
+        self.assertEqual(migrated.pending_email_trash(), ["legacy-filtered"])
         with migrated._connect() as connection:
-            row = connection.execute(
-                "SELECT trash_status FROM processed_emails WHERE message_id = ?",
-                ("legacy-email",),
-            ).fetchone()
-        self.assertEqual(row["trash_status"], "pending")
+            statuses = {
+                row["message_id"]: row["trash_status"]
+                for row in connection.execute(
+                    "SELECT message_id, trash_status FROM processed_emails"
+                )
+            }
+        self.assertEqual(statuses["legacy-filtered"], "pending")
+        self.assertEqual(statuses["legacy-analyzed"], "trashed")
 
     def test_email_trash_is_pending_until_gmail_confirms_success(self):
         self._process("trash-email", {
