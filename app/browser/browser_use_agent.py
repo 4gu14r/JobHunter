@@ -376,7 +376,7 @@ Execute no máximo UMA interação de navegador e depois relate o resultado.
                 )
 
                 if plan.action != "continue_same_application":
-                    status = "failed" if plan.action == "stop_closed" else "needs_intervention"
+                    status = "failed"
                     return (
                         report
                         + f"\nSTATUS: {status}\n"
@@ -419,9 +419,9 @@ Não envie a candidatura nesta fase. Aceites obrigatórios de termos/privacidade
             )
             if initial_plan.action != "open_original_url":
                 return {
-                    "status": "needs_intervention",
+                    "status": "failed",
                     "report": (
-                        "STATUS: needs_intervention\n"
+                        "STATUS: failed\n"
                         "O agente pensador não autorizou abrir a URL original. "
                         + initial_plan.reason
                     ),
@@ -526,12 +526,12 @@ Responda em português.
                 for host in external_identity_hosts
             ):
                 return {
-                    "status": "needs_intervention",
+                    "status": "failed",
                     "report": (
-                        "STATUS: needs_intervention\n"
+                        "STATUS: failed\n"
                         "O portal exige autenticação por um provedor externo "
-                        f"({auth_host}). Não serão utilizadas credenciais do Gmail "
-                        "ou de outra conta externa. Faça esse login manualmente."
+                        f"({auth_host}) e não há credencial autorizada para ele. "
+                        "Candidatura encerrada sem solicitar intervenção."
                     ),
                     "application_url": safe_url,
                     "resume_path": str(resume_path or ""),
@@ -559,10 +559,13 @@ Responda em português.
                 }
 
             if next_plan.action in ("stop_for_human", "stop_uncertain"):
+                # CAPTCHA já é tratado e pausado exclusivamente por run_with_captcha_pause.
+                # Qualquer outra incerteza encerra esta vaga sem interromper o usuário.
                 return {
-                    "status": "needs_intervention",
+                    "status": "failed",
                     "report": (
-                        "STATUS: needs_intervention\n"
+                        "STATUS: failed\n"
+                        "Candidatura encerrada sem intervenção: "
                         + next_plan.reason
                         + ("\nEvidência: " + next_plan.evidence if next_plan.evidence else "")
                     ),
@@ -572,9 +575,9 @@ Responda em português.
 
             if next_plan.action != "continue_same_application":
                 return {
-                    "status": "needs_intervention",
+                    "status": "failed",
                     "report": (
-                        "STATUS: needs_intervention\n"
+                        "STATUS: failed\n"
                         "O plano não autorizou continuar na mesma candidatura."
                     ),
                     "application_url": safe_url,
