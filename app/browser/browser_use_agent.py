@@ -14,6 +14,7 @@ from app.browser.stagehand_inspector import StagehandInspector
 from app.ai.gemini_rate_limiter import create_rate_limited_google_model
 from app.ai.thinking_agent import ThinkingAgent
 from app.applications.browser_tools import create_application_tools
+from app.applications.universal_ats_adapter import build_universal_ats_guidance
 from app.profile.profile_store import load_profile
 from app.profile.resume_selector import select_resume
 from app.profile.field_interpreter import split_candidate_name
@@ -226,6 +227,10 @@ Responda em português e não invente informações.
             "benefits": vacancy.get("benefits") or [],
             "application_deadline": vacancy.get("application_deadline"),
         }
+        ats_guidance = build_universal_ats_guidance(
+            original_url=safe_url,
+            vacancy=application_data,
+        )
 
         # Dados pessoais são disponibilizados como segredos vinculados ao domínio
         # do portal, em vez de serem inseridos como valores normais no prompt.
@@ -294,6 +299,19 @@ Responda em português e não invente informações.
 
             try:
                 return validate_application_url(origin)
+            except ValueError:
+                return fallback
+
+        def extract_page_url(report: str, label: str, fallback: str) -> str:
+            match = re.search(
+                rf"(?im)^{re.escape(label)}\\s*:\\s*(https://\\S+)",
+                report or "",
+            )
+            if not match:
+                return fallback
+            value = match.group(1).rstrip(".,;)>]")
+            try:
+                return validate_application_url(value)
             except ValueError:
                 return fallback
 
@@ -475,6 +493,9 @@ VAGA:
 LINK ORIGINAL:
 {safe_url}
 
+ADAPTADOR ATS E REGRAS EMPREGARE:
+{ats_guidance}
+
 FASE 1 — DESCOBERTA DO PORTAL:
 1. Abra o link original.
 2. Siga os redirecionamentos e navegue até o destino real da candidatura.
@@ -495,6 +516,7 @@ SEGURANÇA:
 RELATÓRIO:
 Informe exatamente:
 PORTAL_ORIGIN: https://dominio-real-do-portal
+PORTAL_URL: https://url-completa-da-pagina-atual-no-portal
 AUTH_ORIGIN: https://dominio-da-tela-de-autenticacao
 AUTH_STATE: login|signup|none|unknown
 CAPTCHA_DETECTED: YES ou NO
@@ -534,6 +556,15 @@ Responda em português.
                 discovery_report,
                 "PORTAL_ORIGIN",
                 start_origin,
+            )
+            portal_url = extract_page_url(
+                discovery_report,
+                "PORTAL_URL",
+                safe_url,
+            )
+            portal_guidance = build_universal_ats_guidance(
+                original_url=portal_url,
+                vacancy=application_data,
             )
             auth_origin = extract_origin(
                 discovery_report,
@@ -686,6 +717,9 @@ Responda em português.
             authentication_task = f"""
 Você é o agente autônomo de candidaturas do JobHunter.
 Continue a candidatura atual usando a página e sessão que já estão abertas.
+
+ADAPTADOR ATS PARA O DESTINO REAL:
+{portal_guidance}
 
 CONTROLE POR CICLOS:
 - Esta rodada permite no máximo UMA ação que altere a página: um clique,
