@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.security.credential_vault import CredentialVault, VAULT_PATH
+from app.security.credential_vault import CredentialVault, VAULT_PATH, generate_password
 from app.profile.profile_store import load_profile
 
 
@@ -45,14 +45,14 @@ def main() -> int:
     print("As senhas dos portais serão digitadas sem aparecer na tela.")
     print("Elas serão guardadas no cofre criptografado local.")
 
-    if VAULT_PATH.exists():
+    key_path = VAULT_PATH.parent / "vault_master.key"
+    if key_path.exists():
+        master = key_path.read_text(encoding="utf-8").strip()
+    elif VAULT_PATH.exists():
         master = getpass.getpass("Senha-mestra atual do cofre: ")
     else:
-        master = getpass.getpass("Crie uma senha-mestra para o cofre: ")
-        confirmation = getpass.getpass("Confirme a senha-mestra: ")
-        if master != confirmation:
-            print("As senhas-mestras não coincidem. Nada foi alterado.")
-            return 2
+        # Generate a unique local key so the user does not need another password.
+        master = generate_password(48)
 
     vault = CredentialVault(VAULT_PATH, master)
 
