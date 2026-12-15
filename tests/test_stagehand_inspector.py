@@ -1,6 +1,8 @@
+import os
+import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.browser.stagehand_inspector import (
     PageFieldInventory,
@@ -46,6 +48,48 @@ class StagehandInspectorTests(unittest.TestCase):
 
         worker.assert_not_called()
         self.assertFalse(result["available"])
+
+
+    def test_launch_keeps_worker_and_close_stops_it(self):
+        read_fd, write_fd = os.pipe()
+        os.write(
+            write_fd,
+            b'{"available": true, "cdp_url": "http://127.0.0.1:9222"}\\n',
+        )
+        os.close(write_fd)
+
+        process = Mock()
+        process.stdout = os.fdopen(read_fd, "r", encoding="utf-8")
+        process.poll.return_value = None
+
+        inspector = StagehandInspector()
+        with (
+            patch.object(
+                StagehandInspector,
+                "_python",
+                return_value=Path("/fake/stagehand-python"),
+            ),
+            patch(
+                "app.browser.stagehand_inspector.STAGEHAND_WORKER",
+                Path("/fake/stagehand_worker.py"),
+            ),
+            patch(
+                "app.browser.stagehand_inspector.subprocess.Popen",
+                return_value=process,
+            ) as popen,
+            tempfile.TemporaryDirectory() as profile,
+        ):
+            cdp_url = inspector.launch_browser(Path(profile))
+
+            self.assertEqual(cdp_url, "http://127.0.0.1:9222")
+            self.assertIs(inspector._browser_worker, process)
+            self.assertIn("--keep-process", popen.call_args.args[0])
+
+            inspector.close_browser_worker()
+
+        process.terminate.assert_called_once()
+        process.wait.assert_called_once_with(timeout=5)
+        self.assertIsNone(inspector._browser_worker)
 
 
 if __name__ == "__main__":
