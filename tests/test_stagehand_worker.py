@@ -51,5 +51,30 @@ class StagehandWorkerLaunchTests(unittest.TestCase):
         self.assertFalse(local.browser.closed)
 
 
+    def test_keep_process_waits_after_cdp_handoff(self):
+        local = FakeLocalBrowser()
+        fake_stagehand = types.ModuleType("stagehand")
+        fake_stagehand.local_browser = local
+
+        class ImmediateEvent:
+            def __init__(self):
+                self.waited = False
+
+            async def wait(self):
+                self.waited = True
+
+        event = ImmediateEvent()
+        with tempfile.TemporaryDirectory() as profile:
+            with (
+                patch.dict(sys.modules, {"stagehand": fake_stagehand}),
+                patch("scripts.stagehand_worker.asyncio.Event", return_value=event),
+            ):
+                asyncio.run(stagehand_worker.launch(Path(profile), keep_process=True))
+
+        self.assertTrue(event.waited)
+        self.assertTrue(local.browser.disconnected)
+        self.assertFalse(local.browser.closed)
+
+
 if __name__ == "__main__":
     unittest.main()

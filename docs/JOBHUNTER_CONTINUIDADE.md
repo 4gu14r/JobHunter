@@ -309,7 +309,7 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 ### Stagehand + Browser Use + Gemini
 - Stagehand Python SDK 4.5.0 é integrado como inspetor somente de leitura, conectado por CDP ao mesmo Chromium local persistente.
 - Stagehand extrai título, URL, propósito da página, campos visíveis, tipo, obrigatoriedade, valor existente, opções, erros de validação e ações principais. Não clica, não preenche e não envia.
-- Browser Use continua sendo o executor de navegação e interação. O Chromium é iniciado pelo Stagehand local e o Browser Use se conecta ao endpoint CDP; não há Browserbase nem navegador pago.
+- Browser Use continua sendo o executor de navegação e interação. O Chromium é iniciado pelo Stagehand local em um worker persistente (subprocesso Popen), que permanece vivo durante toda a candidatura porque encerrar o processo proprietário também encerra o Chromium local, mesmo com keep_alive=True. O Browser Use se conecta ao endpoint CDP; ao terminar, o Browser Use fecha o navegador e o StagehandInspector encerra o worker; não há Browserbase nem navegador pago.
 - O Stagehand usa Gemini via chave já existente (GOOGLE_API_KEY ou GEMINI_API_KEY), com modelo configurável por JOBHUNTER_STAGEHAND_MODEL (padrão google/gemini-3.8-flash). O Pensador continua usando Gemini pelo ThinkingAgent e recebe o inventário estruturado junto ao relatório do Browser Use.
 - Stagehand 4.x exige websockets 16.x, incompatível com o pin websockets 15.0.1 usado pelo Browser Use 1.0.9. Por isso, Stagehand roda em ambiente isolado .venv-stagehand; nunca instalar seus requisitos no .venv principal.
 - A inspeção é consultiva: se Stagehand falhar, o Browser Use continua com a observação própria e o Pensador não deve tratar a falha de inspeção como intervenção humana.
@@ -341,7 +341,7 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 ### Testes adicionados
 - `tests/test_profile_field_interpreter.py`: nome composto, separação primeiro nome/sobrenome, campo desconhecido e desambiguação Brasília/DF.
 - `tests/test_credential_vault_candidates.py`: armazenamento criptografado e limite de duas senhas.
-- Executar `python -m pytest -q` e validar Chromium real antes de integrar/mesclar. Não considerar a implementação validada apenas por abrir a PR.
+- Executar `python -m unittest discover -s tests -v` e validar Chromium real antes de integrar/mesclar. Não considerar a implementação validada apenas por abrir a PR.
 
 
 ## Atualização — adaptador universal ATS e Empregare
@@ -353,6 +353,32 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 - O adaptador não pede intervenção: ausência de correspondência inequívoca ou falha técnica encerra somente aquela candidatura e deixa a fila seguir.
 - Aceites obrigatórios já autorizados pelo candidato podem ser realizados; marketing e compartilhamentos opcionais permanecem desmarcados.
 - A navegação Empregare ainda precisa de validação real no WSL/Chromium autenticado; não considerar o adaptador testado em portal real somente pelos testes unitários.
+
+## Gitflow — rotina obrigatória de entrega e sincronização local
+
+Para **toda PR de desenvolvimento** destinada a `develop`:
+
+1. Executar CI e corrigir qualquer falha; nunca fazer merge com check vermelho ou pendente.
+2. Assim que todos os checks obrigatórios ficarem verdes, fazer o merge da PR para `develop`, sem deixar a PR concluída aberta e sem esperar o usuário pedir novamente.
+3. Na mesma resposta, sempre entregar um bloco completo de comandos WSL para sincronizar `develop`, ativar o ambiente virtual, validar os testes e iniciar a aplicação local.
+4. O comando padrão de inicialização é `python scripts/process_inbox.py --watch --interval 300 --max-results 100`, sem `--apply`. Execução de candidaturas reais só deve ser iniciada quando a etapa específica estiver validada e houver autorização operacional já definida.
+5. Se a PR afetar configuração, dependências, ambiente isolado ou execução, adaptar o bloco de sincronização/teste/inicialização aos passos específicos da mudança, preservando arquivos locais e dados do usuário.
+6. Não considerar o trabalho entregue apenas por abrir a PR ou fazer merge: a resposta deve incluir o comando WSL pós-merge e informar o que ele executa.
+
+Bloco-base pós-merge:
+
+```bash
+set -e
+cd ~/projects/JobHunter
+git fetch origin
+git switch develop
+git pull --ff-only origin develop
+source .venv/bin/activate
+python -m unittest discover -s tests -v
+python scripts/process_inbox.py --watch --interval 300 --max-results 100
+```
+
+O modo padrão inicia o monitoramento de e-mails e não executa candidaturas. Nunca acrescentar `--apply` por padrão.
 
 ## Gitflow — política permanente de branches (15/12/2026)
 

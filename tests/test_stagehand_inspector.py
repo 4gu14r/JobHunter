@@ -1,3 +1,5 @@
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -46,6 +48,44 @@ class StagehandInspectorTests(unittest.TestCase):
 
         worker.assert_not_called()
         self.assertFalse(result["available"])
+
+    def test_launch_keeps_worker_and_close_stops_it(self):
+        inspector = StagehandInspector()
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            worker_script = root / "worker.py"
+            worker_script.write_text(
+                "import json\n"
+                "import time\n"
+                "print(json.dumps({\"available\": True, "
+                "\"cdp_url\": \"http://127.0.0.1:9222\"}), flush=True)\n"
+                "while True:\n"
+                "    time.sleep(1)\n",
+                encoding="utf-8",
+            )
+
+            with (
+                patch.object(
+                    StagehandInspector,
+                    "_python",
+                    return_value=Path(sys.executable),
+                ),
+                patch(
+                    "app.browser.stagehand_inspector.STAGEHAND_WORKER",
+                    worker_script,
+                ),
+            ):
+                cdp_url = inspector.launch_browser(root)
+
+                self.assertEqual(cdp_url, "http://127.0.0.1:9222")
+                process = inspector._browser_worker
+                self.assertIsNotNone(process)
+                self.assertIsNone(process.poll())
+
+                inspector.close_browser_worker()
+
+                self.assertIsNotNone(process.poll())
+                self.assertIsNone(inspector._browser_worker)
 
 
 if __name__ == "__main__":

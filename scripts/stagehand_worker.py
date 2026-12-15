@@ -35,7 +35,7 @@ def chromium_executable() -> str | None:
     return str(candidates[0]) if candidates else None
 
 
-async def launch(user_data_dir: Path) -> None:
+async def launch(user_data_dir: Path, keep_process: bool = False) -> None:
     from stagehand import local_browser
 
     browser = None
@@ -44,9 +44,9 @@ async def launch(user_data_dir: Path) -> None:
             "headless": False,
             "user_data_dir": str(user_data_dir),
             "preserve_user_data_dir": True,
-            # O worker termina após devolver o endpoint CDP. Sem keep_alive,
-            # o watchdog do Stagehand encerra o Chromium quando este processo
-            # sai, deixando o Browser Use com um CDP_URL que recusa conexão.
+            # O processo que criou o Chromium precisa permanecer vivo durante
+            # a sessão compartilhada. keep_alive evita o fechamento pelo cliente
+            # Stagehand, mas não substitui a vida útil do processo local.
             "keep_alive": True,
         }
         executable = chromium_executable()
@@ -58,6 +58,10 @@ async def launch(user_data_dir: Path) -> None:
             raise RuntimeError("Stagehand não retornou endpoint CDP.")
         await browser.disconnect()
         emit({"available": True, "cdp_url": str(cdp_url)})
+        if keep_process:
+            # Mantém o loop asyncio e o processo proprietário do Chromium vivos
+            # até o Browser Use terminar a sessão e o inspetor ser encerrado.
+            await asyncio.Event().wait()
     except Exception:
         if browser is not None:
             try:
@@ -113,13 +117,18 @@ def main() -> int:
     parser.add_argument("--user-data-dir")
     parser.add_argument("--cdp-url")
     parser.add_argument("--model", default="google/gemini-3.8-flash")
+    parser.add_argument(
+        "--keep-process",
+        action="store_true",
+        help="Mantém o processo proprietário do Chromium vivo após emitir o CDP.",
+    )
     args = parser.parse_args()
 
     try:
         if args.command == "launch":
             if not args.user_data_dir:
                 raise ValueError("--user-data-dir é obrigatório.")
-            asyncio.run(launch(Path(args.user_data_dir)))
+            asyncio.run(launch(Path(args.user_data_dir), keep_process=args.keep_process))
         else:
             if not args.cdp_url:
                 raise ValueError("--cdp-url é obrigatório.")
