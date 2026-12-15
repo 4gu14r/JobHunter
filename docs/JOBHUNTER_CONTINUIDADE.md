@@ -261,3 +261,21 @@ Estes itens fazem parte do escopo desejado, mas não devem ser considerados impl
 9. Dados pessoais: preservar valores equivalentes, não reanexar currículo existente, preencher apenas campos necessários e não inventar dados.
 10. Gemini: respeitar a cota gratuita, controlar concorrência e chamadas, tratar 429 com espera indicada e não repetir requisições já concluídas.
 11. Testes: validar com mocks, snapshots e ambientes de teste; não enviar candidaturas reais ou duplicadas para testar.
+
+
+## Agente pensador independente — implementação inicial
+
+O módulo `app/ai/thinking_agent.py` separa planejamento e execução:
+
+- `ThinkingAgent` usa o cliente Gemini já existente e o limitador compartilhado de chamadas.
+- O retorno é validado por um modelo Pydantic estrito; somente ações enumeradas são aceitas.
+- O plano mantém a URL original byte a byte e limita a quantidade máxima de navegações.
+- Na descoberta, o plano só pode autorizar abrir a URL original.
+- Depois da descoberta, o pensador decide entre continuar na mesma candidatura, parar por vaga encerrada, solicitar intervenção ou interromper por incerteza.
+- Para classificar vaga encerrada ou intervenção humana, exige evidência literal presente no relatório do executor.
+- Resposta inválida, URL alterada, ação desconhecida ou falta de evidência resulta em modo seguro, sem busca alternativa.
+- O pensador não recebe ferramentas de navegador e não produz código, seletores ou comandos executáveis. O Browser Use continua sendo o executor.
+
+A integração inicial acontece em `BrowserUseAgent.apply_to_vacancy`: o pensador autoriza a abertura do link original e reavalia o relatório da descoberta antes de permitir a etapa de autenticação/preenchimento. Esta é a primeira camada do ciclo pensador → executor; ainda não representa planejamento independente após cada clique ou cada campo do formulário.
+
+Testes unitários do contrato e das decisões do pensador ficam em `tests/test_thinking_agent.py`. Eles usam Gemini simulado e não abrem navegador nem enviam candidaturas.
