@@ -465,10 +465,8 @@ A partir desta data, o repositório adota um fluxo Gitflow simplificado:
 - Esse comando usa os dados já salvos no SQLite, consulta o Gemini para cada oportunidade ainda não avaliada e atualiza a classificação/fila. Não consulta o Gmail, não abre navegador e não inicia candidaturas.
 - Depois, consultar `python scripts/process_inbox.py --show-summary`.
 
-### Etapas 6 e 7 temporariamente bloqueadas
-- `process_pending_applications` mantém a deduplicação e a auditoria, mas não inicia Browser Use nesta entrega.
-- Mesmo que o timer/serviço local ainda passe `--apply`, nenhuma candidatura será aberta ou enviada.
-- Só reabilitar a execução depois de implementar e testar separadamente navegação/ATS e preenchimento/confirmação.
+### Estado atualizado das etapas 6 e 7
+O dispatcher de `process_pending_applications` foi conectado ao `BrowserUseAgent.apply_to_vacancy`. A execução é explícita por `--apply-pending`, limitada à fila já persistida no SQLite, e não faz parte do timer de monitoramento. Antes de iniciar o navegador, confere aprovação de perfil e bloqueia duplicidades pela URL canônica ou pela combinação exata de empresa + cargo nos históricos legados.
 
 
 
