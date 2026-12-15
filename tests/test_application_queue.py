@@ -205,7 +205,7 @@ class ApplicationQueueTests(unittest.TestCase):
         final_event = events[0]
         self.assertEqual(final_event["reason_code"], "otp_required")
         self.assertEqual(final_event["stage"], "authentication")
-        self.assertIn("não ler OTP automaticamente", final_event["suggested_action"].lower())
+        self.assertIn("não ler otp automaticamente", final_event["suggested_action"].lower())
 
         insights = self.repository.application_failure_insights()
         self.assertEqual(insights[0]["reason_code"], "otp_required")
