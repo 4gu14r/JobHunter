@@ -210,6 +210,46 @@ class JobHunterRepository:
             """, (message_id,))
             return cursor.rowcount == 1
 
+    @staticmethod
+    def _standalone_application_status(
+        connection: sqlite3.Connection,
+        application_url: str,
+    ) -> str | None:
+        """Procura a URL em históricos legados fora de application_queue.
+
+        O executor Senior legado grava resultados em application_runs. Outros
+        executores antigos podem usar application_progress. Qualquer registro
+        para a mesma URL impede uma nova submissão automática.
+        """
+        target = canonicalize_application_url(application_url)
+        tables = {
+            row["name"]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+
+        for table in ("application_runs", "application_progress"):
+            if table not in tables:
+                continue
+
+            columns = {
+                row["name"]
+                for row in connection.execute(f'PRAGMA table_info("{table}")')
+            }
+            if not {"application_url", "status"}.issubset(columns):
+                continue
+
+            order_by = " ORDER BY id DESC" if "id" in columns else ""
+            rows = connection.execute(
+                f'SELECT application_url, status FROM "{table}"{order_by}'
+            ).fetchall()
+            for row in rows:
+                if canonicalize_application_url(row["application_url"]) == target:
+                    return str(row["status"] or "previously_recorded")
+
+        return None
+
     def complete(self, message: dict[str, Any], result: dict[str, Any]) -> None:
         with self._connect() as connection:
             connection.execute("""
@@ -254,7 +294,27 @@ class JobHunterRepository:
                         duplicate = existing
                         break
 
-                if duplicate is not None:
+                standalone_status = (
+                    None
+                    if duplicate is not None
+                    else self._standalone_application_status(connection, application_url)
+                )
+                if duplicate is not None or standalone_status is not None:
+                    prior_status = (
+                        str(duplicate["status"])
+                        if duplicate is not None
+                        else str(standalone_status)
+                    )
+                    reason_code = (
+                        "duplicate_application_url"
+                        if duplicate is not None
+                        else "prior_standalone_application"
+                    )
+                    source = (
+                        "fila central de candidaturas"
+                        if duplicate is not None
+                        else "histórico de execução anterior"
+                    )
                     insert_application_log(
                         connection,
                         message_id=message["id"],
@@ -265,16 +325,17 @@ class JobHunterRepository:
                         event_type="skipped",
                         stage="queue_deduplication",
                         status="skipped",
-                        reason_code="duplicate_application_url",
+                        reason_code=reason_code,
                         reason=(
-                            "O link da oportunidade já existe na fila de candidaturas "
-                            "com status "
-                            + str(duplicate["status"])
+                            "O link da oportunidade já possui registro na "
+                            + source
+                            + " com status "
+                            + prior_status
                             + "."
                         ),
                         suggested_action=(
-                            "Não criar outra candidatura. Consultar o registro existente "
-                            "e continuar a partir dele."
+                            "Não reenviar. Consultar o histórico existente antes "
+                            "de qualquer nova tentativa."
                         ),
                     )
                 else:
@@ -441,12 +502,13 @@ class JobHunterRepository:
                 ORDER BY updated_at DESC
             """).fetchall()
 
-        for row in rows:
-            if exclude_message_id and row["message_id"] == exclude_message_id:
-                continue
-            if canonicalize_application_url(row["application_url"]) == target:
-                return str(row["status"])
-        return None
+            for row in rows:
+                if exclude_message_id and row["message_id"] == exclude_message_id:
+                    continue
+                if canonicalize_application_url(row["application_url"]) == target:
+                    return str(row["status"])
+
+            return self._standalone_application_status(connection, target)
 
     def application_stats(self) -> dict[str, int]:
         with self._connect() as connection:
