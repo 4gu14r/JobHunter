@@ -4,10 +4,58 @@ import json
 import sqlite3
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from app.database.application_logs import (
+    diagnose_application_result,
+    fetch_application_failure_insights,
+    fetch_application_logs,
+    initialize_application_logs,
+    insert_application_log,
+)
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATABASE_PATH = PROJECT_ROOT / "data" / "jobhunter.sqlite3"
+
+
+_TRACKING_QUERY_KEYS = {
+    "fbclid", "gclid", "lipi", "midtoken", "refid",
+    "trackingid", "trk", "trkemail", "source",
+}
+
+
+def canonicalize_application_url(url: str) -> str:
+    """Remove rastreamento de URL sem descartar parâmetros funcionais do ATS."""
+    value = str(url or "").strip()
+    parsed = urlsplit(value)
+    scheme = parsed.scheme.lower()
+
+    if scheme not in {"http", "https"} or not parsed.hostname:
+        return value
+
+    host = parsed.hostname.lower().rstrip(".")
+    try:
+        port = parsed.port
+    except ValueError:
+        return value
+
+    default_port = (scheme == "https" and port == 443) or (
+        scheme == "http" and port == 80
+    )
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = host if not port or default_port else f"{host}:{port}"
+
+    path = parsed.path.rstrip("/") or "/"
+    query_items = [
+        (key, item)
+        for key, item in parse_qsl(parsed.query, keep_blank_values=True)
+        if key.casefold() not in _TRACKING_QUERY_KEYS
+        and not key.casefold().startswith("utm_")
+    ]
+    query_items.sort()
+    return urlunsplit((scheme, netloc, path, urlencode(query_items), ""))
 
 
 class JobHunterRepository:
@@ -71,6 +119,7 @@ class JobHunterRepository:
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """)
+            initialize_application_logs(connection)
 
     def enqueue(self, messages: list[dict[str, Any]]) -> int:
         """Queue Gmail message metadata, accepting both legacy and snake_case keys."""
@@ -106,16 +155,39 @@ class JobHunterRepository:
             return cursor.rowcount
 
     def recover_interrupted_applications(self) -> int:
-        """Never blindly replay an application interrupted during submission."""
+        """Move execuções interrompidas para revisão e registra cada ocorrência."""
         with self._connect() as connection:
-            cursor = connection.execute("""
+            interrupted = connection.execute("""
+                SELECT message_id, application_url, company, position, attempts
+                FROM application_queue
+                WHERE status = 'processing'
+            """).fetchall()
+            connection.execute("""
                 UPDATE application_queue
                 SET status = 'needs_review',
                     last_error = 'Execução interrompida; verificar o portal antes de tentar novamente.',
                     updated_at = CURRENT_TIMESTAMP
                 WHERE status = 'processing'
             """)
-            return cursor.rowcount
+            for row in interrupted:
+                insert_application_log(
+                    connection,
+                    message_id=row["message_id"],
+                    company=row["company"],
+                    position=row["position"],
+                    application_url=row["application_url"],
+                    attempt=row["attempts"],
+                    event_type="intervention",
+                    stage="recovery",
+                    status="needs_review",
+                    reason_code="execution_interrupted",
+                    reason="A execução foi interrompida enquanto a candidatura estava em processamento.",
+                    suggested_action=(
+                        "Verificar o histórico do portal antes de qualquer nova tentativa; "
+                        "não reenviar automaticamente."
+                    ),
+                )
+            return len(interrupted)
 
     def next_pending(self) -> dict[str, Any] | None:
         with self._connect() as connection:
@@ -167,15 +239,44 @@ class JobHunterRepository:
                 and isinstance(application_url, str)
                 and application_url.strip()
             ):
-                application_url = application_url.strip()
-                duplicate = connection.execute(
-                    "SELECT 1 FROM application_queue "
-                    "WHERE application_url = ? LIMIT 1",
-                    (application_url,),
-                ).fetchone()
+                application_url = canonicalize_application_url(application_url)
+                duplicate = None
+                existing_rows = connection.execute("""
+                    SELECT message_id, application_url, status
+                    FROM application_queue
+                    WHERE message_id != ?
+                """, (message["id"],)).fetchall()
 
-                if duplicate is None:
-                    connection.execute("""
+                for existing in existing_rows:
+                    if canonicalize_application_url(existing["application_url"]) == application_url:
+                        duplicate = existing
+                        break
+
+                if duplicate is not None:
+                    insert_application_log(
+                        connection,
+                        message_id=message["id"],
+                        company=result.get("company"),
+                        position=result.get("position"),
+                        application_url=application_url,
+                        attempt=0,
+                        event_type="skipped",
+                        stage="queue_deduplication",
+                        status="skipped",
+                        reason_code="duplicate_application_url",
+                        reason=(
+                            "O link da oportunidade já existe na fila de candidaturas "
+                                                       "com status "
+                            + str(duplicate["status"])
+                            + "."
+                        ),
+                        suggested_action=(
+                            "Não criar outra candidatura. Consultar o registro existente "
+                            "e continuar a partir dele."
+                        ),
+                    )
+                else:
+                    cursor = connection.execute("""
                         INSERT OR IGNORE INTO application_queue (
                             message_id, application_url, company, position, result_json
                         ) VALUES (?, ?, ?, ?, ?)
@@ -186,6 +287,21 @@ class JobHunterRepository:
                         result.get("position"),
                         json.dumps(result, ensure_ascii=False),
                     ))
+                    if cursor.rowcount:
+                        insert_application_log(
+                            connection,
+                            message_id=message["id"],
+                            company=result.get("company"),
+                            position=result.get("position"),
+                            application_url=application_url,
+                            attempt=0,
+                            event_type="queued",
+                            stage="queue",
+                            status="pending",
+                            reason_code="application_queued",
+                            reason="Oportunidade adicionada à fila de candidaturas.",
+                            suggested_action="Aguardar a execução da candidatura.",
+                        )
 
 
     def mark_failed(self, message_id: str, error: str, retry: bool = True) -> None:
@@ -210,14 +326,39 @@ class JobHunterRepository:
         item["result"] = json.loads(item.pop("result_json"))
         return item
 
-    def mark_application_processing(self, message_id: str) -> None:
+    def mark_application_processing(self, message_id: str) -> bool:
+        """Claim atômico: somente um worker pode iniciar a mesma candidatura."""
         with self._connect() as connection:
-            connection.execute("""
+            cursor = connection.execute("""
                 UPDATE application_queue
                 SET status = 'processing', attempts = attempts + 1,
                     last_error = NULL, updated_at = CURRENT_TIMESTAMP
                 WHERE message_id = ? AND status = 'pending'
             """, (message_id,))
+            if cursor.rowcount != 1:
+                return False
+
+            row = connection.execute("""
+                SELECT message_id, application_url, company, position, attempts
+                FROM application_queue
+                WHERE message_id = ?
+            """, (message_id,)).fetchone()
+            if row:
+                insert_application_log(
+                    connection,
+                    message_id=row["message_id"],
+                    company=row["company"],
+                    position=row["position"],
+                    application_url=row["application_url"],
+                    attempt=row["attempts"],
+                    event_type="attempt_started",
+                    stage="application_start",
+                    status="processing",
+                    reason_code="application_attempt_started",
+                    reason="O worker assumiu a candidatura para esta tentativa.",
+                    suggested_action="Registrar o resultado final e a evidência do portal.",
+                )
+            return True
 
     def finish_application(
         self,
@@ -234,12 +375,75 @@ class JobHunterRepository:
         if status not in allowed:
             status = "uncertain"
         with self._connect() as connection:
+            row = connection.execute("""
+                SELECT message_id, application_url, company, position, attempts
+                FROM application_queue
+                WHERE message_id = ?
+            """, (message_id,)).fetchone()
             connection.execute("""
                 UPDATE application_queue
                 SET status = ?, report = ?, last_error = ?,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE message_id = ?
             """, (status, report[:12000], error[:2000] if error else None, message_id))
+
+            if row:
+                diagnosis = diagnose_application_result(status, report, error)
+                insert_application_log(
+                    connection,
+                    message_id=row["message_id"],
+                    company=row["company"],
+                    position=row["position"],
+                    application_url=row["application_url"],
+                    attempt=row["attempts"],
+                    event_type=diagnosis["event_type"],
+                    stage=diagnosis["stage"],
+                    status=status,
+                    reason_code=diagnosis["reason_code"],
+                    reason=diagnosis["reason"],
+                    error_type=diagnosis["error_type"],
+                    error_message=diagnosis["error_message"],
+                    evidence=diagnosis["evidence"],
+                    suggested_action=diagnosis["suggested_action"],
+                )
+
+    def list_application_logs(
+        self,
+        message_id: str | None = None,
+        limit: int = 30,
+    ) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            return fetch_application_logs(
+                connection,
+                message_id=message_id,
+                limit=limit,
+            )
+
+    def application_failure_insights(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Agrupa falhas e intervenções para orientar correções recorrentes."""
+        with self._connect() as connection:
+            return fetch_application_failure_insights(connection, limit=limit)
+
+    def blocking_status_for_url(
+        self,
+        application_url: str,
+        exclude_message_id: str | None = None,
+    ) -> str | None:
+        """Retorna o estado de outra candidatura com a mesma URL normalizada."""
+        target = canonicalize_application_url(application_url)
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT message_id, application_url, status
+                FROM application_queue
+                ORDER BY updated_at DESC
+            """).fetchall()
+
+        for row in rows:
+            if exclude_message_id and row["message_id"] == exclude_message_id:
+                continue
+            if canonicalize_application_url(row["application_url"]) == target:
+                return str(row["status"])
+        return None
 
     def application_stats(self) -> dict[str, int]:
         with self._connect() as connection:
@@ -279,8 +483,8 @@ class JobHunterRepository:
                 ORDER BY p.confidence DESC, p.analyzed_at DESC
             """).fetchall()
 
-            existing_urls = {
-                row["application_url"]
+                existing_urls = {
+                canonicalize_application_url(row["application_url"])
                 for row in connection.execute("""
                     SELECT application_url FROM application_queue
                     WHERE application_url IS NOT NULL
@@ -326,7 +530,7 @@ class JobHunterRepository:
                 if not isinstance(url, str) or not url.strip():
                     continue
 
-                url = url.strip()
+                url = canonicalize_application_url(url)
                 parsed = urlsplit(url)
 
                 if parsed.scheme.lower() != "https" or not parsed.hostname:
@@ -362,6 +566,20 @@ class JobHunterRepository:
                 if cursor.rowcount:
                     added += 1
                     existing_urls.add(url)
+                    insert_application_log(
+                        connection,
+                        message_id=row["message_id"],
+                        company=company,
+                        position=position,
+                        application_url=url,
+                        attempt=0,
+                        event_type="queued",
+                        stage="queue_recovery",
+                        status="pending",
+                        reason_code="previous_opportunity_recovered",
+                        reason="Oportunidade anteriormente analisada foi recuperada para a fila.",
+                        suggested_action="Aguardar a execução da candidatura.",
+                    )
 
         return added
 
