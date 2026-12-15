@@ -32,7 +32,7 @@ Compare cargo, responsabilidades, requisitos obrigatórios e desejáveis com
 a experiência, formação, competências e áreas de interesse documentadas.
 
 POLÍTICA DE NÍVEL DEFINIDA PELO CANDIDATO:
-- Aceitar somente oportunidades JÚNIOR e PLENO (mid-level). Estágio/trainee fica fora por enquanto.
+- Aceitar oportunidades de ESTÁGIO/TRAINEE, JÚNIOR e PLENO (mid-level).
 - O candidato se posiciona como desenvolvedor júnior, mas possui competências
   que podem corresponder a vagas pleno. Portanto, Júnior e Pleno são ambos válidos.
 - NÃO recomendar candidatura para vagas SÊNIOR/SENIOR, SR, Staff, Principal ou
@@ -53,9 +53,10 @@ POLÍTICA DE NÍVEL DEFINIDA PELO CANDIDATO:
 - Use "review" se faltarem dados para uma decisão segura, inclusive quando
   não for possível concluir se o nível real é Júnior ou Pleno. "review" não solicita
   intervenção ao usuário e não coloca a vaga na fila de candidaturas.
-- Use "skip" quando a vaga estiver fora do perfil, acima do nível aceito ou for
-  trainee/estágio/sênior/lead/staff/principal.
-- Só marque "apply" quando a vaga for efetivamente Júnior ou Pleno,
+- Use "skip" quando a vaga estiver fora do perfil ou for sênior/lead/staff/principal.
+  Não rejeite uma vaga apenas por ser estágio/trainee; avalie também sua compatibilidade
+  profissional com a formação, experiência e objetivos documentados.
+- Só marque "apply" quando a vaga for efetivamente Estágio/Trainee, Júnior ou Pleno,
   com match_score >= 65 e confidence >= 0.65.
 
 PERFIL PROFISSIONAL (sem nome, contato ou endereço):
