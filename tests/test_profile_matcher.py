@@ -20,6 +20,7 @@ PROFILE = {
     "certifications": [],
     "languages": ["Português"],
     "target_roles": ["Desenvolvedor Júnior", "Desenvolvedor Pleno", "Analista Administrativo"],
+    "salary_preferences": {"clt_monthly_minimum": 3000},
 }
 
 GOOD_ASSESSMENT = {
@@ -133,6 +134,7 @@ class ProfileMatcherTests(unittest.TestCase):
         encoded = str(safe)
         self.assertIn("Python", encoded)
         self.assertIn("Análise e Desenvolvimento", encoded)
+        self.assertIn("clt_monthly_minimum", encoded)
         self.assertNotIn("Nome Privado", encoded)
         self.assertNotIn("private@example.com", encoded)
         self.assertNotIn("999999999", encoded)
