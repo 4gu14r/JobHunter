@@ -80,6 +80,23 @@ class ProfileMatcherTests(unittest.TestCase):
         self.assertEqual(result["decision"], "skip")
         self.assertEqual(result["seniority"], "senior")
 
+    def test_unknown_seniority_is_not_automatically_approved(self):
+        result = normalize_fit_assessment(
+            {"position": "Analista de Sistemas"},
+            PROFILE,
+            {**GOOD_ASSESSMENT, "seniority": "unknown"},
+        )
+        self.assertEqual(result["decision"], "review")
+
+    def test_accented_senior_alias_is_blocked(self):
+        result = normalize_fit_assessment(
+            {"position": "Engenheiro de Software"},
+            PROFILE,
+            {**GOOD_ASSESSMENT, "seniority": "Sênior"},
+        )
+        self.assertEqual(result["decision"], "skip")
+        self.assertEqual(result["seniority"], "senior")
+
     def test_low_confidence_never_auto_approves(self):
         result = normalize_fit_assessment(
             {"position": "Desenvolvedor"},
