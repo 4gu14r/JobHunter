@@ -72,7 +72,7 @@ class StagehandInspectorTests(unittest.TestCase):
     def test_launch_keeps_worker_and_close_stops_it(self):
         process = Mock()
         process.stdout = io.StringIO(
-            '{"available": true, "cdp_url": "http://127.0.0.1:9222"}\\n'
+            '{"available": true, "cdp_url": "http://127.0.0.1:9222"}'
         )
         process.poll.return_value = None
 
