@@ -141,6 +141,40 @@ class ThinkingAgentTests(unittest.TestCase):
         self.assertIn("competências transferíveis", prompt)
         self.assertIn("não fabrique valores", prompt)
 
+    def test_thinker_returns_typed_field_decisions(self):
+        self.gemini.generate_text.return_value = (
+            '{"stage":"after_executor_step","action":"continue_same_application",'
+            '"original_url":"https://jobs.example.com/vaga/123",'
+            '"reason":"O campo pode ser respondido com o perfil.",'
+            '"evidence":"","max_navigation_hops":0,'
+            '"next_step":"Preencher o campo de experiência.",'
+            '"field_decisions":[{"field_label":"Experiência administrativa",'
+            '"action":"fill","answer":"Atuei em atividades administrativas e de suporte documentadas no meu perfil.",'
+            '"rationale":"Resposta baseada na experiência registrada.",'
+            '"source_keys":["experience"],"confidence":0.9}]}'
+        )
+
+        plan = self.agent.plan_next_step(
+            original_url=self.url,
+            vacancy=self.vacancy,
+            stage="after_executor_step",
+            observation=(
+                'STAGEHAND_PAGE_INVENTORY: {"fields":[{"label":"Experiência administrativa",'
+                '"field_type":"textarea","required":true}]}'
+            ),
+            candidate_context={
+                "professional_profile": {
+                    "experience": [{"company": "Empresa documentada", "role": "Assistente"}],
+                },
+            },
+        )
+
+        self.assertEqual(len(plan.field_decisions), 1)
+        self.assertEqual(plan.field_decisions[0].field_label, "Experiência administrativa")
+        self.assertEqual(plan.field_decisions[0].action, "fill")
+        self.assertIn("Atuei em atividades administrativas", plan.field_decisions[0].answer)
+        self.assertEqual(plan.field_decisions[0].source_keys, ["experience"])
+
     def test_gemini_error_uses_safe_stage_fallback(self):
         self.gemini.generate_text.side_effect = RuntimeError("quota unavailable")
 
