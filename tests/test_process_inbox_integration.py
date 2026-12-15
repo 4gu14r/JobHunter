@@ -2,6 +2,7 @@ import tempfile
 import sys
 import types
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from app.database.repository import JobHunterRepository
@@ -48,6 +49,11 @@ class FakeGmail:
             "links": [{"url": "https://jobs.example.com/vacancy/42"}],
         }
         self.content_requests = []
+        self.trash_calls = []
+
+    def trash_message(self, message_id):
+        self.trash_calls.append(message_id)
+        return {"id": message_id, "labelIds": ["TRASH"]}
 
     def list_recent_messages(self, query, max_results):
         return [{key: self.message[key] for key in (
@@ -63,14 +69,23 @@ class FakeAnalyzer:
     def __init__(self):
         self.requests = []
 
-    def analyze_email(self, *, subject, sender, body):
-        self.requests.append((subject, sender, body))
+    def analyze_email(self, *, subject, sender, body, candidate_profile=None):
+        self.requests.append((subject, sender, body, candidate_profile))
         return {
             "is_job_opportunity": True,
             "confidence": 96,
             "company": "Empresa Exemplo",
             "position": "Analista de operações",
             "application_url": "https://jobs.example.com/vacancy/42",
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 92,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Experiência e competências compatíveis."],
+                "matched_skills": ["Excel", "Python"],
+                "missing_requirements": [],
+            },
         }
 
 
@@ -83,15 +98,23 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
             gmail = FakeGmail()
             analyzer = FakeAnalyzer()
 
+            candidate_profile = {
+                "skills": ["Excel avançado", "Python"],
+                "experience": [{"role": "Analista de dados"}],
+            }
             process_cycle(
                 gmail,
                 analyzer,
                 repository,
                 query="from:jobs@example.com",
                 max_results=10,
+                candidate_profile=candidate_profile,
             )
 
             self.assertEqual(gmail.content_requests, ["gmail-integration-1"])
+            self.assertEqual(analyzer.requests[0][3], candidate_profile)
+            self.assertEqual(gmail.trash_calls, ["gmail-integration-1"])
+            self.assertEqual(repository.pending_email_trash(), [])
             self.assertEqual(len(analyzer.requests), 1)
             self.assertEqual(
                 repository.queue_stats(),
@@ -106,7 +129,34 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(application["company"], "Empresa Exemplo")
             self.assertEqual(application["position"], "Analista de operações")
+            stats = repository.triage_stats()
+            self.assertEqual(stats["emails_analyzed"], 1)
+            self.assertEqual(stats["opportunities_identified"], 1)
+            self.assertEqual(stats["fit_apply"], 1)
 
+    def test_locally_filtered_email_is_saved_before_being_trashed(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repository = JobHunterRepository(
+                Path(temp_dir) / "jobhunter-filter-test.sqlite3"
+            )
+            gmail = FakeGmail()
+            analyzer = FakeAnalyzer()
+
+            with patch("scripts.process_inbox.classify_email", return_value="Marketing explícito"):
+                process_cycle(
+                    gmail,
+                    analyzer,
+                    repository,
+                    query="from:jobs@example.com",
+                    max_results=10,
+                )
+
+            self.assertEqual(gmail.trash_calls, ["gmail-integration-1"])
+            self.assertEqual(analyzer.requests, [])
+            self.assertEqual(repository.queue_stats(), {"completed": 1})
+            self.assertEqual(repository.application_stats(), {})
+            self.assertEqual(repository.triage_stats()["non_opportunities"], 1)
+            self.assertEqual(repository.pending_email_trash(), [])
 
 if __name__ == "__main__":
     unittest.main()
