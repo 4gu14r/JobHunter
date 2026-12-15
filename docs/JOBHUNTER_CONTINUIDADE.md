@@ -47,7 +47,7 @@ O agente deve ser inteligente e autônomo para responder perguntas rotineiras de
 4. Se não houver experiência direta comprovada, não afirmar que existe. Destacar de forma honesta atividades relacionadas, conhecimentos já demonstrados, capacidade de aprendizagem ou interesse em desenvolver a competência.
 5. Não inventar empresas, cargos, períodos, formação, certificações, ferramentas dominadas, projetos, resultados, números, métricas ou responsabilidades.
 6. Não inventar dados pessoais desconhecidos (por exemplo, endereço, documento, disponibilidade, pretensão já acordada ou datas).
-7. Se um campo obrigatório exigir um fato pessoal desconhecido e não houver resposta honesta possível com o perfil disponível, interromper somente aquela candidatura e solicitar a informação necessária. As demais vagas independentes podem continuar.
+7. Se um campo obrigatório exigir um fato pessoal ausente no perfil e em documentos autorizados, bloquear somente aquela candidatura, registrar o dado ausente e continuar as demais vagas, sem solicitar informação ao usuário.
 
 **A autonomia desejada é autonomia para formular e decidir com bom senso usando informações verdadeiras — não autorização para fabricar qualificações ou fatos pessoais.**
 
@@ -61,16 +61,17 @@ O agente deve ser inteligente e autônomo para responder perguntas rotineiras de
 - Para salário, usar primeiro a remuneração/faixa expressamente informada no anúncio. Se não houver salário, estimar valor justo com base no mercado, responsabilidades, senioridade e modalidade; referências iniciais definidas: R$ 3.000/mês para júnior CLT e R$ 5.000/mês para júnior PJ. Não reduzir a pretensão por desemprego.
 - Não inferir atributos pessoais sensíveis.
 
-## 5. Intervenções humanas realmente necessárias
+## 5. Única intervenção humana permitida
 
-O agente deve minimizar interrupções. Pedir intervenção somente quando realmente necessário, como:
+A única situação em que o JobHunter deve pausar e solicitar ação do usuário é CAPTCHA ou desafio explícito de verificação humana.
 
-- CAPTCHA ou desafio explícito de verificação humana;
-- autenticação, código OTP ou login que não consiga resolver com sessão autorizada;
-- campo obrigatório que exige informação pessoal factual desconhecida;
-- declaração legal, consentimento ou aceite específico que exija uma decisão pessoal ainda não autorizada.
-
-Uma autorização dada para uma declaração específica de um portal não deve ser generalizada automaticamente para declarações diferentes, marketing, compartilhamento de dados ou outros portais.
+- O usuário autorizou previamente aceitar termos obrigatórios de uso, privacidade e consentimentos necessários à candidatura, sem pedir confirmação novamente.
+- Também autorizou declarações que apenas confirmem a veracidade dos dados já existentes no perfil e no currículo.
+- Não aceitar marketing, publicidade, compartilhamento opcional de dados ou comunicações promocionais.
+- Preencher informações pessoais com os dados existentes no perfil e documentos autorizados. Nunca inventar ou estimar fatos.
+- Se faltar um fato pessoal obrigatório que não esteja em nenhuma fonte autorizada, bloquear somente aquela candidatura, registrar o campo ausente e continuar as demais vagas, sem pedir intervenção.
+- Falhas de autenticação, provedores externos não autorizados, opções de formulário ambíguas e incerteza técnica devem ser registradas como falha/bloqueio da candidatura, nunca como solicitação de intervenção ao usuário.
+- CAPTCHA deve pausar a mesma sessão do navegador e permitir retomada após a resolução manual.
 
 ## 6. Controle de estado e duplicidade
 
@@ -190,7 +191,7 @@ real por vez, sem criar etapas artificiais ou arquitetura desnecessária.
   com o escopo OAuth de leitura já existente.
 - CAPTCHA e desafios humanos devem pausar a execução, manter o navegador
   aberto e retomar a mesma candidatura depois da confirmação do usuário.
-- Não aceitar termos, declarações legais ou consentimentos em nome do usuário.
+- Aceitar termos obrigatórios e declarações de veracidade baseadas nos dados já existentes no perfil, conforme autorização expressa do usuário. Não aceitar marketing opcional.
 - Não interromper por login, cadastro ou OTP por e-mail que possam ser
   resolvidos autonomamente.
 
@@ -207,7 +208,7 @@ O plano de evolução prioriza execução local e custo recorrente zero:
 - Ciclo observar, classificar, planejar, executar e verificar.
 - Testes sem candidaturas reais ou duplicadas.
 
-As alterações locais existentes devem ser preservadas. Cadastro, login e recuperação de senha estão autorizados com credenciais próprias. CAPTCHA, OTP, declarações legais e dados factuais desconhecidos exigem intervenção humana.
+As alterações locais existentes devem ser preservadas. Cadastro, login e recuperação de senha estão autorizados com credenciais próprias. Códigos e links de verificação devem ser tratados pelo Gmail. A única intervenção humana permitida é CAPTCHA/verificação humana; aceites obrigatórios estão autorizados. Dados factuais ausentes nunca devem ser inventados: bloqueie somente a candidatura afetada e continue a fila.
 
 
 ## Histórico persistente de candidaturas e diagnóstico — 15/12/2026
@@ -255,7 +256,7 @@ Estes itens fazem parte do escopo desejado, mas não devem ser considerados impl
 3. Agente pensador separado do executor: observar contexto, manter a URL original da vaga, planejar a próxima ação, reconhecer redirecionamentos e páginas intermediárias, verificar o objetivo da navegação e entregar ações concretas ao executor. Evitar buscas genéricas quando já existe URL de oportunidade.
 4. Empregare e demais ATS: permanecer na vaga identificada pelo link recebido; não desviar para pesquisa de vagas. Se perder a referência, interromper com diagnóstico em vez de iniciar uma busca aleatória.
 5. Vagas encerradas: verificar disponibilidade antes de preencher; registrar expiração/encerramento e impedir repetição automática até haver evidência de reabertura.
-6. Contas de portais: permitir uma lista local de endereços de e-mail autorizados para identificar qual conta do usuário pode estar associada ao portal. Usar apenas fluxos oficiais de login/recuperação. Não testar listas de senhas, não fazer força bruta e não armazenar senhas em arquivos de texto; usar o cofre local criptografado e exigir intervenção quando necessário.
+6. Contas de portais: permitir uma lista local de endereços de e-mail autorizados para identificar qual conta do usuário pode estar associada ao portal. Usar apenas fluxos oficiais de login/recuperação. Não testar listas de senhas, não fazer força bruta e não armazenar senhas em arquivos de texto; usar o cofre local criptografado. A única intervenção manual permitida é CAPTCHA.
 7. Diagnóstico e aprendizado: relacionar falhas por portal, etapa, seletor, agente e versão; consultar histórico antes de novas tentativas; aplicar regras seguras e recomendações verificáveis. Não autoalterar código nem repetir submissões ambíguas.
 8. Fluxo de candidatura: Gmail → link original → análise → navegação dinâmica → ATS → validação da vaga → formulário → verificação da confirmação → SQLite. Uma candidatura registrada, uma vaga encerrada, uma intervenção e uma falha técnica são estados distintos.
 9. Dados pessoais: preservar valores equivalentes, não reanexar currículo existente, preencher apenas campos necessários e não inventar dados.
@@ -271,7 +272,7 @@ O módulo `app/ai/thinking_agent.py` separa planejamento e execução:
 - O retorno é validado por um modelo Pydantic estrito; somente ações enumeradas são aceitas.
 - O plano mantém a URL original byte a byte e limita a quantidade máxima de navegações.
 - Na descoberta, o plano só pode autorizar abrir a URL original.
-- Depois da descoberta, o pensador decide entre continuar na mesma candidatura, parar por vaga encerrada, solicitar intervenção ou interromper por incerteza.
+- Depois da descoberta, o pensador decide entre continuar na mesma candidatura, parar por vaga encerrada, solicitar intervenção exclusivamente por CAPTCHA ou encerrar por incerteza sem interromper o usuário.
 - Para classificar vaga encerrada ou intervenção humana, exige evidência literal presente no relatório do executor.
 - Resposta inválida, URL alterada, ação desconhecida ou falta de evidência resulta em modo seguro, sem busca alternativa.
 - O pensador não recebe ferramentas de navegador e não produz código, seletores ou comandos executáveis. O Browser Use continua sendo o executor.
@@ -289,3 +290,44 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 - CAPTCHA continua pausando a mesma sessão para resolução manual; após a intervenção, o executor retoma sem reiniciar a candidatura.
 - O limite de ciclos e o timeout total continuam configuráveis pelas variáveis já existentes.
 - Esta alteração ainda precisa de execução dos testes no WSL e validação no Chromium. O ciclo curto instrui uma interação por rodada, mas a validação deve confirmar que o modelo não agrupa múltiplas ações dentro de uma única célula Python.
+
+
+## 16. Pensador integrado ao navegador e interpretação do perfil
+
+**Implementação em andamento na branch `feature/intelligent-profile-browser-agent` (dependente da base da PR #6).**
+
+### Perfil como fonte de verdade
+- `app/profile/field_interpreter.py` interpreta campos semânticos usando rótulo, atributo `name`, placeholder, autocomplete e contexto vizinho.
+- Nome completo é separado em primeiro nome e sobrenome. Campos explícitos do perfil têm prioridade; nomes compostos conhecidos, como João Vitor, são preservados.
+- `resolve_candidate_profile_field` é uma ferramenta do Browser Use. Campos desconhecidos não recebem valor por aproximação.
+- `match_candidate_location` compara cidade e estado simultaneamente com todas as opções do dropdown. Só retorna `matched` para correspondência única e exata. Brasília/DF não deve corresponder a Brasília de Minas/MG.
+- `match_candidate_city_options` trata cidade em dropdown separado, com comparação exata e rejeição de cidade parecida ou UF explicitamente divergente.
+- `match_candidate_state_options` trata formulários que exibem Estado/UF em um dropdown separado, aceitando somente uma correspondência única exata (por exemplo, DF/Distrito Federal).
+- Após preencher nome, sobrenome, e-mail e outros campos de perfil, o executor deve ler novamente o valor no Chromium e chamar `verify_candidate_profile_field`.
+- Após selecionar região combinada, deve chamar `verify_candidate_location`; para Cidade isolada, `verify_candidate_city`; para Estado/UF separado, `verify_candidate_state`. Só avançar quando o validador retornar `VALID`.
+
+### Pensador + Browser Use
+- O Pensador recebe a identidade/localidade canônica do perfil e a observação da página após cada ciclo curto do Browser Use.
+- A decisão de continuar exige uma próxima interação concreta em `next_step`; se ela estiver vazia, o Pensador interrompe com segurança.
+- O relatório do executor deve descrever URL atual, título, etapa, ação executada, resultado, campos/opções relevantes e erros de validação.
+- Browser Use 1.0.9 executa células Python persistentes. `max_steps=2` reserva uma célula de execução e a entrega final; o prompt limita cada ciclo a uma ação que altere a página. Isso não equivale a callback garantido depois de cada clique individual. Não afirmar controle por clique que a API não fornece.
+
+### Gmail e autenticação
+- O candidato autorizou expressamente a leitura do Gmail para códigos e links de verificação de contas de portais.
+- `find_email_verification_code` pesquisa mensagens recentes do remetente esperado e retorna somente um código provável, sem corpo completo.
+- `find_email_verification_link` retorna apenas um link HTTPS único de verificação ou redefinição de senha cujo remetente corresponde ao domínio informado; o destino também precisa pertencer à mesma família de domínio. Links ambíguos/genéricos ou redirecionadores externos não são abertos automaticamente.
+- O executor pode inserir o código no fluxo do mesmo portal ou abrir o link inequívoco e verificar o resultado no Chromium. Não pedir ao candidato para copiar o código se ele estiver no Gmail.
+- `app/email/gmail.py` usa escopo `gmail.modify`; se o token local ainda tiver apenas `gmail.readonly`, o OAuth solicitará nova autorização. Não apagar e-mails nem responder mensagens para cumprir a verificação.
+
+### Credenciais dos portais
+- `CredentialVault` armazena credenciais em arquivo local criptografado (Fernet/Scrypt), com permissões restritas.
+- `scripts/configure_portal_credentials.py` reutiliza o e-mail já salvo no perfil e solicita até duas senhas pelo terminal com entrada oculta. Só pergunta o e-mail se estiver ausente no perfil. Na primeira execução, gera automaticamente uma chave-mestra local aleatória; se já existir um cofre sem chave local, pede a senha-mestra atual. As senhas dos portais não devem ser enviadas pelo chat, registradas em logs ou commitadas.
+- Comando após atualizar o projeto: `python scripts/configure_portal_credentials.py`.
+- Para o timer systemd funcionar sem terminal, o script grava a senha-mestra em `data/security/vault_master.key` com permissões `0600` e adiciona apenas o caminho ao `.env`. Isso permite execução autônoma pelo mesmo usuário WSL; quem controla essa conta local também pode ler a chave. O diretório `data/` e `.env` estão ignorados pelo Git.
+- O executor tenta no máximo a credencial salva do portal e as duas senhas candidatas configuradas, sem repetir combinações; se necessário, faz uma única recuperação de senha. Senha aceita é salva no cofre por domínio.
+- Códigos de e-mail podem ser usados automaticamente; CAPTCHA/verificação humana é a única causa de intervenção. Aceites obrigatórios estão autorizados; fatos pessoais obrigatórios ausentes bloqueiam apenas a candidatura afetada, sem perguntar ao usuário.
+
+### Testes adicionados
+- `tests/test_profile_field_interpreter.py`: nome composto, separação primeiro nome/sobrenome, campo desconhecido e desambiguação Brasília/DF.
+- `tests/test_credential_vault_candidates.py`: armazenamento criptografado e limite de duas senhas.
+- Executar `python -m pytest -q` e validar Chromium real antes de integrar/mesclar. Não considerar a implementação validada apenas por abrir a PR.
