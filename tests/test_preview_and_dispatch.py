@@ -22,6 +22,15 @@ class PreviewTests(unittest.TestCase):
             repo.mark_processing("email-g4f")
             repo.complete(message, {
                 "is_job_opportunity": True,
+            "fit_assessment": {
+                "decision": "apply",
+                "match_score": 90,
+                "confidence": 0.95,
+                "seniority": "pleno",
+                "reasons": ["Compatível com o perfil de teste."],
+                "matched_skills": ["Python"],
+                "missing_requirements": [],
+            },
                 "company": "G4F",
                 "position": "Assistente Técnico Administrativo",
                 "application_url": G4F,
