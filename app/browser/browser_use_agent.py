@@ -619,35 +619,49 @@ Responda em português.
             default_credentials = vault.get_default_candidates() or {}
             new_password = generate_password()
 
+            raw_emails = []
             if existing_credential:
-                account_email = existing_credential["username"]
-                authentication_secrets = {
-                    "account_email": account_email,
-                    "account_password": existing_credential["password"],
-                    "new_account_password": new_password,
-                }
-                candidate_passwords = default_credentials.get("passwords") or []
-                if candidate_passwords:
-                    authentication_secrets["candidate_password_1"] = candidate_passwords[0]
-                if len(candidate_passwords) > 1:
-                    authentication_secrets["candidate_password_2"] = candidate_passwords[1]
-                vault_state = "Existe uma credencial salva para este portal."
-            else:
-                account_email = str(default_credentials.get("username") or primary_email)
-                authentication_secrets = {
-                    "account_email": account_email,
-                    "new_account_password": new_password,
-                }
-                candidate_passwords = default_credentials.get("passwords") or []
-                if candidate_passwords:
-                    authentication_secrets["candidate_password_1"] = candidate_passwords[0]
-                if len(candidate_passwords) > 1:
-                    authentication_secrets["candidate_password_2"] = candidate_passwords[1]
-                vault_state = (
-                    "Existem senhas candidatas cadastradas no cofre criptografado."
-                    if candidate_passwords
-                    else "Nenhuma senha pessoal foi cadastrada ainda; usar somente a senha gerada para novo cadastro ou recuperação."
-                )
+                raw_emails.append(existing_credential.get("username"))
+            raw_emails.append(default_credentials.get("username"))
+            raw_emails.append(primary_email)
+            for key in ("secondary_email", "alternate_email", "email", "work_email"):
+                raw_emails.append(candidate.get(key))
+            for key in ("emails", "additional_emails"):
+                values = candidate.get(key)
+                if isinstance(values, list):
+                    raw_emails.extend(values)
+
+            email_candidates = []
+            for value in raw_emails:
+                email = str(value or "").strip()
+                if "@" in email and email not in email_candidates:
+                    email_candidates.append(email)
+                if len(email_candidates) >= 4:
+                    break
+
+            account_email = email_candidates[0] if email_candidates else primary_email
+            authentication_secrets = {
+                "account_email": account_email,
+                "new_account_password": new_password,
+            }
+            for index, email in enumerate(email_candidates, start=1):
+                authentication_secrets[f"account_email_{index}"] = email
+
+            if existing_credential:
+                authentication_secrets["account_password"] = existing_credential["password"]
+
+            candidate_passwords = default_credentials.get("passwords") or []
+            if candidate_passwords:
+                authentication_secrets["candidate_password_1"] = candidate_passwords[0]
+            if len(candidate_passwords) > 1:
+                authentication_secrets["candidate_password_2"] = candidate_passwords[1]
+
+            vault_state = (
+                f"{len(email_candidates)} e-mail(s) disponíveis e "
+                f"{len(candidate_passwords)} senha(s) candidata(s) no cofre."
+            )
+            if existing_credential:
+                vault_state += " Há também uma credencial específica salva para este portal."
 
             # O primeiro agente fecha apenas sua REPL; o Chromium continua aberto.
             discovery_agent.close_sync()
@@ -715,24 +729,27 @@ ESTADO DO COFRE:
 
 AUTENTICAÇÃO E CADASTRO:
 - Você está autorizado a criar uma conta neste portal usando os dados do perfil.
-- Se já existir uma conta salva para este portal, tente primeiro
-  type_secret('account_email') e type_secret('account_password').
-- Se essa credencial falhar, tente no máximo uma vez cada senha candidata
-  disponível: candidate_password_1 e candidate_password_2. Não repita a mesma senha.
-- Se não houver credencial específica do portal, tente entrar com o e-mail
-  do cofre e as senhas candidatas disponíveis, uma por vez.
-- Se o portal informar explicitamente que o e-mail não está cadastrado,
-  crie a conta usando a primeira senha candidata disponível; se o portal
-  rejeitar por política de senha, tente a segunda. Se não houver senha
-  candidata, use new_account_password.
-- Se o e-mail já estiver cadastrado e as credenciais disponíveis falharem,
-  use a recuperação de senha uma única vez com new_account_password.
-- Se o portal não revelar se a conta existe, não presuma que é cadastro novo:
-  tente a recuperação de senha uma única vez. Se o fluxo confirmar que o
-  endereço não possui conta, volte ao formulário e crie o cadastro.
-- Após autenticação ou cadastro, confirme a sessão no portal e salve no cofre
-  a senha que realmente foi aceita. Nunca salve uma senha apenas porque foi
-  digitada ou sugerida.
+- Os e-mails disponíveis estão como segredos account_email_1 até
+  account_email_4. Tente cada e-mail conhecido no mesmo portal, sem revelar
+  seus valores. O primeiro pode ser a credencial específica salva para o portal.
+- Se houver credencial específica salva, tente primeiro account_email_1 com
+  account_password. Se falhar, tente cada e-mail disponível com candidate_password_1
+  e candidate_password_2, no máximo uma vez cada combinação e sem repetir.
+- Se o portal confirmar que um e-mail não está cadastrado, passe ao próximo
+  e-mail conhecido. Não crie uma conta enquanto ainda houver outro e-mail
+  conhecido para verificar.
+- Se um e-mail estiver cadastrado e as senhas candidatas falharem, use a
+  recuperação de senha uma única vez para esse e-mail com new_account_password.
+  Se o estado da conta for ambíguo, tente recuperação uma vez antes de assumir
+  que não existe cadastro.
+- Só depois de confirmar que nenhum e-mail conhecido possui conta, crie uma
+  conta com account_email_1 (preferência do cofre/perfil) e a primeira senha
+  candidata; se a política rejeitar, tente a segunda. Se não houver candidata,
+  use new_account_password.
+- Depois de autenticar, recuperar ou cadastrar, confirme a sessão. Se uma
+  credencial nova for aceita, informe CREDENTIALS_EMAIL_SOURCE como email_1,
+  email_2, email_3 ou email_4, conforme o e-mail efetivamente utilizado.
+  Salve no cofre somente a senha e o e-mail que o portal confirmou.
 - Nunca revele valores, nunca teste senhas em outros domínios e nunca tente
   combinações além das duas senhas cadastradas e da recuperação única.
 - Não invente senhas e não use uma senha recebida da própria página.
@@ -850,7 +867,8 @@ CREDENCIAIS:
   já salva para este portal foi aceita.
 - Informe CREDENTIALS_ACTION: NONE quando nenhuma credencial foi validada.
 - Se SAVE, informe CREDENTIALS_PASSWORD_SOURCE: candidate_1, candidate_2
-  ou generated, conforme a senha que o portal aceitou.
+  ou generated, conforme a senha que o portal aceitou, e
+  CREDENTIALS_EMAIL_SOURCE: email_1, email_2, email_3 ou email_4.
 - Nunca inclua valores de usuário, senha ou códigos no relatório.
 
 SEGURANÇA:
@@ -926,8 +944,14 @@ suposição nem apenas um resumo do plano. Responda em português.
                     accepted_password = str(authentication_secrets.get("candidate_password_2") or "")
                 else:
                     accepted_password = new_password
+                email_source_match = re.search(
+                    r"(?im)^CREDENTIALS_EMAIL_SOURCE\\s*:\\s*(email_1|email_2|email_3|email_4)\\b",
+                    report,
+                )
+                email_source = email_source_match.group(1) if email_source_match else "email_1"
+                accepted_email = str(authentication_secrets.get(email_source) or account_email)
                 if accepted_password:
-                    vault.save_for_host(portal_host, account_email, accepted_password)
+                    vault.save_for_host(portal_host, accepted_email, accepted_password)
                 print(
                     "JobHunter: credencial do portal armazenada "
                     "no cofre criptografado."
