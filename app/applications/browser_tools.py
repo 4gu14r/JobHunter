@@ -19,6 +19,26 @@ from app.applications.data_preservation import (
 )
 
 
+_MULTIPART_SUFFIXES = {
+    "com.br", "net.br", "org.br", "gov.br", "edu.br",
+    "co.uk", "org.uk", "ac.uk",
+    "com.au", "net.au", "org.au",
+    "co.nz", "co.jp",
+}
+
+
+def _sender_domain_candidates(domain: str) -> list[str]:
+    labels = domain.split(".")
+    candidates = [domain]
+    if len(labels) < 2:
+        return candidates
+    suffix = ".".join(labels[-2:])
+    root = ".".join(labels[-3:]) if suffix in _MULTIPART_SUFFIXES and len(labels) >= 3 else suffix
+    if root not in candidates:
+        candidates.append(root)
+    return candidates
+
+
 def create_application_tools() -> Tools:
     """Create deterministic Browser Use tools for conservative form handling."""
     tools = Tools()
@@ -228,14 +248,7 @@ def create_application_tools() -> Tools:
         if not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", domain):
             return "Domínio do remetente inválido."
 
-        labels = domain.split(".")
-        candidates = [domain]
-
-        for size in (2, 3):
-            if len(labels) >= size:
-                candidate = ".".join(labels[-size:])
-                if candidate not in candidates:
-                    candidates.append(candidate)
+        candidates = _sender_domain_candidates(domain)
 
         connector = GmailConnector()
         inspected = set()
@@ -379,13 +392,7 @@ def create_application_tools() -> Tools:
             return "Domínio do remetente inválido."
 
         connector = GmailConnector()
-        labels = domain.split(".")
-        sender_domains = [domain]
-        for size in (2, 3):
-            if len(labels) >= size:
-                candidate_domain = ".".join(labels[-size:])
-                if candidate_domain not in sender_domains:
-                    sender_domains.append(candidate_domain)
+        sender_domains = _sender_domain_candidates(domain)
 
         messages = []
         for sender_domain in sender_domains:
