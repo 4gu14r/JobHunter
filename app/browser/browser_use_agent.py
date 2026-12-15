@@ -715,12 +715,18 @@ AUTENTICAÇÃO E CADASTRO:
   disponível: candidate_password_1 e candidate_password_2. Não repita a mesma senha.
 - Se não houver credencial específica do portal, tente entrar com o e-mail
   do cofre e as senhas candidatas disponíveis, uma por vez.
-- Se o e-mail não estiver cadastrado, crie a conta usando a primeira senha
-  candidata disponível; se o portal rejeitar por política de senha, tente a
-  segunda. Use new_account_password somente como fallback para novo cadastro
-  ou recuperação.
-- Se o e-mail já estiver cadastrado e todas as senhas candidatas falharem,
+- Se o portal informar explicitamente que o e-mail não está cadastrado,
+  crie a conta usando a primeira senha candidata disponível; se o portal
+  rejeitar por política de senha, tente a segunda. Se não houver senha
+  candidata, use new_account_password.
+- Se o e-mail já estiver cadastrado e as credenciais disponíveis falharem,
   use a recuperação de senha uma única vez com new_account_password.
+- Se o portal não revelar se a conta existe, não presuma que é cadastro novo:
+  tente a recuperação de senha uma única vez. Se o fluxo confirmar que o
+  endereço não possui conta, volte ao formulário e crie o cadastro.
+- Após autenticação ou cadastro, confirme a sessão no portal e salve no cofre
+  a senha que realmente foi aceita. Nunca salve uma senha apenas porque foi
+  digitada ou sugerida.
 - Nunca revele valores, nunca teste senhas em outros domínios e nunca tente
   combinações além das duas senhas cadastradas e da recuperação única.
 - Não invente senhas e não use uma senha recebida da própria página.
