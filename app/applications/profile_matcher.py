@@ -102,9 +102,9 @@ def normalize_fit_assessment(
 ) -> dict[str, Any]:
     """Validate Gemini's fit decision and enforce the candidate's seniority ceiling.
 
-    Candidate policy: only junior and pleno roles are automatically in scope. Trainee/intern
-    and senior/lead/staff/principal roles are excluded. Ambiguous or low-confidence
-    assessments are held out of the application queue rather than treated as approved.
+    Candidate policy: trainee/intern, junior and pleno roles are in scope. Senior/lead/
+    staff/principal roles are excluded. Ambiguous or low-confidence assessments are
+    held out of the application queue rather than treated as approved.
     """
     safe_profile = professional_profile_for_assessment(candidate_profile)
     position = str(vacancy.get("position") or "")
@@ -134,13 +134,12 @@ def normalize_fit_assessment(
     if seniority not in VALID_SENIORITY:
         seniority = title_seniority if title_seniority != "unknown" else "unknown"
 
-    # The title itself is a hard exclusion. "Senior" as an ATS brand/domain is
-    # irrelevant because only the extracted vacancy title is checked.
-    seniority_blocked = title_seniority == "senior" or seniority == "senior"
-    trainee_blocked = seniority == "trainee"
-    if title_seniority == "senior":
-        seniority = "senior"
-    hard_level_block = seniority_blocked or trainee_blocked
+    # Explicit senior/trainee titles override model disagreement. Only senior
+    # roles are excluded; trainee/intern roles are accepted by the current policy.
+    if title_seniority in {"senior", "trainee"}:
+        seniority = title_seniority
+    seniority_blocked = seniority == "senior"
+    hard_level_block = seniority_blocked
     if hard_level_block:
         decision = "skip"
 
@@ -156,7 +155,7 @@ def normalize_fit_assessment(
 
     if not hard_level_block and not safe_profile:
         decision = "review"
-    elif not hard_level_block and seniority not in {"junior", "pleno"}:
+    elif not hard_level_block and seniority not in {"trainee", "junior", "pleno"}:
         decision = "review"
     elif not hard_level_block and decision == "apply" and (score < 65 or confidence < 0.65):
         decision = "review"
@@ -170,8 +169,6 @@ def normalize_fit_assessment(
 
     if title_seniority == "senior" or seniority == "senior":
         reasons.insert(0, "Vaga de nível sênior/lead fora do limite autorizado; não candidatar.")
-    elif trainee_blocked:
-        reasons.insert(0, "Vaga trainee/estágio fora dos níveis Júnior e Pleno aprovados; não candidatar.")
     elif not safe_profile:
         reasons.insert(0, fallback_reason)
     elif not raw:
@@ -195,5 +192,5 @@ def normalize_fit_assessment(
         "reasons": reasons[:8],
         "matched_skills": clean_items("matched_skills"),
         "missing_requirements": clean_items("missing_requirements"),
-        "policy": "junior_pleno_only",
+        "policy": "trainee_junior_pleno",
     }

@@ -63,13 +63,23 @@ class ProfileMatcherTests(unittest.TestCase):
         self.assertEqual(result["seniority"], "senior")
         self.assertTrue(any("sênior" in reason.lower() for reason in result["reasons"]))
 
-    def test_trainee_is_outside_the_two_approved_levels(self):
+    def test_accepts_trainee_vacancies(self):
         result = normalize_fit_assessment(
             {"position": "Desenvolvedor Trainee"},
             PROFILE,
             {**GOOD_ASSESSMENT, "seniority": "trainee"},
         )
-        self.assertEqual(result["decision"], "skip")
+        self.assertEqual(result["decision"], "apply")
+        self.assertEqual(result["seniority"], "trainee")
+        self.assertEqual(result["policy"], "trainee_junior_pleno")
+
+    def test_accepts_internship_vacancies(self):
+        result = normalize_fit_assessment(
+            {"position": "Estagiário de TI"},
+            PROFILE,
+            {**GOOD_ASSESSMENT, "seniority": "trainee"},
+        )
+        self.assertEqual(result["decision"], "apply")
         self.assertEqual(result["seniority"], "trainee")
 
     def test_model_senior_classification_is_also_blocked(self):

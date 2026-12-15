@@ -48,7 +48,14 @@ def canonicalize_application_url(url: str) -> str:
     netloc = host if not port or default_port else f"{host}:{port}"
 
     path = parsed.path.rstrip("/") or "/"
-    query_items = [
+    path_segments = [segment for segment in path.split("/") if segment]
+    linkedin_job_url = (
+        (host == "linkedin.com" or host.endswith(".linkedin.com"))
+        and len(path_segments) >= 3
+        and path_segments[-3:-1] == ["jobs", "view"]
+        and path_segments[-1].isdigit()
+    )
+    query_items = [] if linkedin_job_url else [
         (key, item)
         for key, item in parse_qsl(parsed.query, keep_blank_values=True)
         if key.casefold() not in _TRACKING_QUERY_KEYS
@@ -136,7 +143,10 @@ class JobHunterRepository:
                 # marked as completed.
                 connection.execute("""
                     UPDATE processed_emails
-                    SET trash_status = 'pending'
+                    SET trash_status = CASE
+                        WHEN is_job_opportunity = 1 THEN 'pending'
+                        ELSE 'pending_restore'
+                    END
                 """)
 
     def enqueue(self, messages: list[dict[str, Any]]) -> int:
@@ -269,13 +279,16 @@ class JobHunterRepository:
         return None
 
     def complete(self, message: dict[str, Any], result: dict[str, Any]) -> None:
-        """Persist the email result before it becomes eligible for Gmail trash."""
+        """Persist results; only actual job-vacancy emails are eligible for Gmail trash."""
+        trash_status = (
+            "pending" if result.get("is_job_opportunity") is True else "not_required"
+        )
         with self._connect() as connection:
             connection.execute("""
                 INSERT OR REPLACE INTO processed_emails (
                     message_id, thread_id, sender, subject, email_date,
                     is_job_opportunity, confidence, result_json, trash_status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 message["id"],
                 message.get("thread_id") or message.get("threadId"),
@@ -285,6 +298,7 @@ class JobHunterRepository:
                 int(result.get("is_job_opportunity") is True),
                 result.get("confidence"),
                 json.dumps(result, ensure_ascii=False),
+                trash_status,
             ))
 
             connection.execute("""
@@ -433,16 +447,47 @@ class JobHunterRepository:
                         suggested_action="A candidatura somente poderá começar em uma etapa posterior, após validação do fluxo de navegação.",
                     )
 
+    def is_job_opportunity(self, message_id: str) -> bool:
+        with self._connect() as connection:
+            row = connection.execute("""
+                SELECT is_job_opportunity
+                FROM processed_emails
+                WHERE message_id = ?
+            """, (message_id,)).fetchone()
+        return bool(row and row["is_job_opportunity"])
+
     def processed_emails_for_trash_audit(self, limit: int = 5000) -> list[dict[str, Any]]:
-        """Return processed messages whose actual Gmail label needs reconciliation."""
+        """Return only actual vacancy emails eligible for the Gmail trash."""
         with self._connect() as connection:
             rows = connection.execute("""
                 SELECT message_id, subject, trash_status
                 FROM processed_emails
+                WHERE is_job_opportunity = 1
                 ORDER BY analyzed_at ASC
                 LIMIT ?
             """, (max(1, min(int(limit), 10000)),)).fetchall()
         return [dict(row) for row in rows]
+
+    def processed_non_opportunities_for_restore(self, limit: int = 5000) -> list[dict[str, Any]]:
+        """Return non-vacancy emails previously marked pending/trashed by older code."""
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT message_id, subject, trash_status
+                FROM processed_emails
+                WHERE is_job_opportunity = 0
+                  AND trash_status IN ('pending_restore', 'pending', 'trashed')
+                ORDER BY analyzed_at ASC
+                LIMIT ?
+            """, (max(1, min(int(limit), 10000)),)).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_email_trash_not_required(self, message_id: str) -> None:
+        with self._connect() as connection:
+            connection.execute("""
+                UPDATE processed_emails
+                SET trash_status = 'not_required'
+                WHERE message_id = ? AND is_job_opportunity = 0
+            """, (message_id,))
 
     def mark_email_trash_pending(self, message_id: str) -> None:
         with self._connect() as connection:
@@ -465,7 +510,7 @@ class JobHunterRepository:
             rows = connection.execute("""
                 SELECT message_id
                 FROM processed_emails
-                WHERE trash_status = 'pending'
+                WHERE is_job_opportunity = 1 AND trash_status = 'pending'
                 ORDER BY analyzed_at ASC
                 LIMIT ?
             """, (max(1, min(int(limit), 500)),)).fetchall()
@@ -496,7 +541,13 @@ class JobHunterRepository:
             "opportunities_without_link": 0,
             "emails_pending_trash": 0,
             "emails_trashed_confirmed": sum(
-                1 for row in rows if row["trash_status"] == "trashed"
+                1 for row in rows
+                if row["is_job_opportunity"] and row["trash_status"] == "trashed"
+            ),
+            "emails_non_opportunities_awaiting_restore": sum(
+                1 for row in rows
+                if not row["is_job_opportunity"]
+                and row["trash_status"] in {"pending_restore", "pending", "trashed"}
             ),
             "applications": {row["status"]: row["total"] for row in app_rows},
             "applications_confirmed": sum(
@@ -508,7 +559,7 @@ class JobHunterRepository:
 
         opportunities: dict[tuple[str, ...], dict[str, Any]] = {}
         for row in rows:
-            if row["trash_status"] == "pending":
+            if row["is_job_opportunity"] and row["trash_status"] == "pending":
                 stats["emails_pending_trash"] += 1
             if not row["is_job_opportunity"]:
                 stats["non_opportunities"] += 1
@@ -581,10 +632,15 @@ class JobHunterRepository:
                 continue
 
             url = result.get("application_url")
+            canonical_url = (
+                canonicalize_application_url(url)
+                if isinstance(url, str) and url.strip()
+                else None
+            )
             company = str(result.get("company") or "Empresa não identificada").strip()
             position = str(result.get("position") or "Cargo não identificado").strip()
-            if isinstance(url, str) and url.strip():
-                key = ("url", canonicalize_application_url(url))
+            if canonical_url:
+                key = ("url", canonical_url)
             elif company != "Empresa não identificada" and position != "Cargo não identificado":
                 key = ("role", " ".join(company.casefold().split()), " ".join(position.casefold().split()))
             else:
@@ -607,7 +663,7 @@ class JobHunterRepository:
             item = grouped.setdefault(key, {
                 "company": company,
                 "position": position,
-                "application_url": url,
+                "application_url": canonical_url,
                 "seniority": str(fit.get("seniority") or "unknown"),
                 "decision": decision,
                 "match_score": score,
@@ -625,7 +681,7 @@ class JobHunterRepository:
                 item["seniority"] = str(fit.get("seniority") or "unknown")
                 item["company"] = company
                 item["position"] = position
-                item["application_url"] = url or item["application_url"]
+                item["application_url"] = canonical_url or item["application_url"]
 
             for field in ("reasons", "missing_requirements"):
                 values = fit.get(field, [])

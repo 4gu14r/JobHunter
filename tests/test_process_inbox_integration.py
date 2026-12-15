@@ -149,7 +149,7 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
             self.assertEqual(stats["opportunities_identified"], 1)
             self.assertEqual(stats["fit_apply"], 1)
 
-    def test_locally_filtered_email_is_saved_before_being_trashed(self):
+    def test_locally_filtered_email_is_saved_and_preserved_in_inbox(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             repository = JobHunterRepository(
                 Path(temp_dir) / "jobhunter-filter-test.sqlite3"
@@ -157,17 +157,6 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
             gmail = FakeGmail()
             analyzer = FakeAnalyzer()
 
-            def verify_local_filter_was_saved_before_trash(message_id):
-                with repository._connect() as connection:
-                    saved = connection.execute(
-                        "SELECT is_job_opportunity, trash_status FROM processed_emails WHERE message_id = ?",
-                        (message_id,),
-                    ).fetchone()
-                self.assertIsNotNone(saved)
-                self.assertEqual(saved["is_job_opportunity"], 0)
-                self.assertEqual(saved["trash_status"], "pending")
-
-            gmail.on_trash = verify_local_filter_was_saved_before_trash
             with patch("scripts.process_inbox.classify_email", return_value="Marketing explícito"):
                 process_cycle(
                     gmail,
@@ -177,12 +166,19 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
                     max_results=10,
                 )
 
-            self.assertEqual(gmail.trash_calls, ["gmail-integration-1"])
+            self.assertEqual(gmail.trash_calls, [])
             self.assertEqual(analyzer.requests, [])
             self.assertEqual(repository.queue_stats(), {"completed": 1})
             self.assertEqual(repository.application_stats(), {})
             self.assertEqual(repository.triage_stats()["non_opportunities"], 1)
             self.assertEqual(repository.pending_email_trash(), [])
+            with repository._connect() as connection:
+                saved = connection.execute(
+                    "SELECT is_job_opportunity, trash_status FROM processed_emails "
+                    "WHERE message_id = 'gmail-integration-1'"
+                ).fetchone()
+            self.assertEqual(saved["is_job_opportunity"], 0)
+            self.assertEqual(saved["trash_status"], "not_required")
 
 if __name__ == "__main__":
     unittest.main()
