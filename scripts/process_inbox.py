@@ -97,6 +97,35 @@ def process_pending_applications(repository, limit: int = 1) -> None:
         company = item.get("company") or "Empresa não identificada"
         position = item.get("position") or "Cargo não identificado"
 
+        # Uma mesma vaga pode chegar por alertas/e-mails diferentes. A chave
+        # message_id impede apenas o mesmo e-mail de ser processado duas vezes;
+        # por isso, a URL canônica também precisa ser verificada no worker.
+        prior_status = repository.blocking_status_for_url(
+            item["application_url"],
+            exclude_message_id=message_id,
+        )
+        if prior_status is not None:
+            duplicate_report = (
+                "STATUS: needs_review\n"
+                "DUPLICATE_APPLICATION_URL: YES\n"
+                "Pendências: Já existe outro registro para a mesma URL canônica "
+                f"com status {prior_status}. Nenhuma ação de navegador foi iniciada. "
+                "Consultar o registro original antes de qualquer nova tentativa."
+            )
+            repository.finish_application(
+                message_id,
+                "needs_review",
+                report=duplicate_report,
+            )
+            logging.warning(
+                "Candidatura duplicada bloqueada: %s | %s | registro existente: %s",
+                company,
+                position,
+                prior_status,
+            )
+            processed += 1
+            continue
+
         logging.info("Iniciando candidatura: %s | %s", company, position)
         if not repository.mark_application_processing(message_id):
             logging.warning(

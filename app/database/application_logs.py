@@ -101,7 +101,19 @@ def diagnose_application_result(
     suggested_action = "Inspecionar o relatório e classificar a causa antes de tentar novamente."
     default_reason = f"Resultado registrado pelo agente: {status}."
 
-    if status == "submitted_confirmed":
+    if "duplicate_application_url" in text or "duplicate_application_url:" in text:
+        reason_code = "duplicate_application_url"
+        stage = "queue_deduplication"
+        event_type = "skipped"
+        suggested_action = (
+            "Não iniciar outra candidatura para esta URL. Preservar o registro "
+            "original e consultar o portal antes de qualquer nova tentativa."
+        )
+        default_reason = (
+            "A candidatura foi bloqueada porque já existe outro registro para "
+            "a mesma URL canônica."
+        )
+    elif status == "submitted_confirmed":
         reason_code = "submission_confirmed"
         stage = "submission_verification"
         event_type = "success"
