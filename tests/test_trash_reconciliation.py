@@ -145,9 +145,9 @@ class TrashReconciliationTests(unittest.TestCase):
             self.assertEqual(
                 totals,
                 {
-                    "jobs_already_in_trash": 1,
-                    "jobs_moved_to_trash": 1,
-                    "jobs_failed": 0,
+                    "eligible_already_in_trash": 1,
+                    "eligible_moved_to_trash": 1,
+                    "eligible_failed": 0,
                     "non_jobs_restored_to_inbox": 1,
                     "non_jobs_already_safe": 0,
                     "non_jobs_restore_failed": 0,
@@ -162,6 +162,70 @@ class TrashReconciliationTests(unittest.TestCase):
             self.assertEqual(stats["emails_trashed_confirmed"], 2)
             self.assertEqual(stats["emails_pending_trash"], 0)
             self.assertEqual(stats["emails_non_opportunities_awaiting_restore"], 0)
+
+    def test_professional_notification_is_eligible_for_trash_but_not_a_vacancy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repository = self._repository(directory)
+            self._add_processed_email(
+                repository, "linkedin-invitation", "You have 1 new invitation"
+            )
+            self.assertTrue(
+                repository.mark_professional_notification(
+                    "linkedin-invitation", "Convite de conexão do LinkedIn"
+                )
+            )
+            gmail = FakeGmail({"linkedin-invitation": {"INBOX"}})
+
+            from scripts.process_inbox import move_processed_email_to_trash
+            moved = move_processed_email_to_trash(
+                gmail, repository, "linkedin-invitation"
+            )
+
+            self.assertTrue(moved)
+            self.assertEqual(gmail.trash_calls, ["linkedin-invitation"])
+            self.assertEqual(gmail.labels["linkedin-invitation"], {"TRASH"})
+            with repository._connect() as connection:
+                row = connection.execute(
+                    "SELECT is_job_opportunity, email_category, trash_status "
+                    "FROM processed_emails WHERE message_id = 'linkedin-invitation'"
+                ).fetchone()
+            self.assertEqual(row["is_job_opportunity"], 0)
+            self.assertEqual(row["email_category"], "professional_notification")
+            self.assertEqual(row["trash_status"], "trashed")
+            self.assertEqual(repository.pending_email_trash(), [])
+            self.assertEqual(
+                repository.processed_non_opportunities_for_restore(),
+                [],
+            )
+
+    def test_failed_transient_recovery_requires_explicit_message_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repository = self._repository(directory)
+            repository.enqueue([
+                {
+                    "id": "amcom-failed",
+                    "subject": "AMcom Sistemas de Informação Pessoa Analista de Dados Júnior",
+                    "sender": "forwarder@example.com",
+                },
+                {
+                    "id": "personal-failed",
+                    "subject": "Minha conta pessoal",
+                    "sender": "personal@example.com",
+                },
+            ])
+            for message_id in ("amcom-failed", "personal-failed"):
+                repository.mark_processing(message_id)
+                repository.mark_failed(message_id, "503 UNAVAILABLE", retry=False)
+
+            candidates = repository.transient_failed_emails()
+            self.assertEqual({row["message_id"] for row in candidates}, {
+                "amcom-failed", "personal-failed",
+            })
+            self.assertTrue(repository.requeue_transient_failed_email("amcom-failed"))
+            self.assertFalse(repository.requeue_transient_failed_email("personal-failed"))
+            pending = repository.next_pending(message_ids=["amcom-failed"])
+            self.assertEqual(pending["message_id"], "amcom-failed")
+            self.assertIsNone(repository.next_pending(message_ids=[]))
 
     def test_move_does_not_mark_success_without_gmail_trash_confirmation(self):
         with tempfile.TemporaryDirectory() as directory:
