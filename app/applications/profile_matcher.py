@@ -120,14 +120,16 @@ def normalize_fit_assessment(
     if decision not in VALID_DECISIONS:
         decision = "review"
 
-    seniority = str(raw.get("seniority") or title_seniority or "unknown").strip().casefold()
-    if seniority in {"mid", "mid-level", "intermediate"}:
+    seniority = _normalize_text(str(raw.get("seniority") or title_seniority or "unknown"))
+    if seniority in {"mid", "mid-level", "mid level", "intermediate"}:
         seniority = "pleno"
     if seniority in {
-        "lead", "tech lead", "team lead", "staff", "principal",
-        "principal engineer", "senior lead",
+        "senior", "sr", "sr.", "lead", "tech lead", "team lead", "staff",
+        "principal", "principal engineer", "senior lead", "sênior",
     }:
         seniority = "senior"
+    if seniority in {"intern", "internship", "estagio", "estagiario"}:
+        seniority = "trainee"
     if seniority not in VALID_SENIORITY:
         seniority = title_seniority if title_seniority != "unknown" else "unknown"
 
@@ -152,6 +154,8 @@ def normalize_fit_assessment(
         confidence = 0.0
 
     if not hard_level_block and not safe_profile:
+        decision = "review"
+    elif not hard_level_block and seniority not in {"junior", "pleno"}:
         decision = "review"
     elif not hard_level_block and decision == "apply" and (score < 65 or confidence < 0.65):
         decision = "review"
