@@ -252,13 +252,11 @@ Formato:
 
         profile_keys = set(safe_candidate.get("professional_profile", {}).keys())
         vacancy_keys = set(safe_vacancy.keys())
+        valid_decisions = []
         for decision in plan.field_decisions:
             if decision.action == "fill" and not decision.answer.strip():
-                return self._fallback(
-                    stage=stage,
-                    original_url=original_url,
-                    reason="O Pensador recomendou preencher um campo sem fornecer resposta.",
-                )
+                continue
+            sources_valid = True
             for source_key in decision.source_keys:
                 if source_key.startswith("vacancy."):
                     root = source_key.split(".", 1)[1].split(".", 1)[0].split("[", 1)[0]
@@ -267,11 +265,12 @@ Formato:
                     root = source_key.split(".", 1)[0].split("[", 1)[0]
                     valid_source = root in profile_keys
                 if not valid_source:
-                    return self._fallback(
-                        stage=stage,
-                        original_url=original_url,
-                        reason="O Pensador citou uma fonte de campo que não existe no perfil/vaga.",
-                    )
+                    sources_valid = False
+                    break
+            if sources_valid:
+                valid_decisions.append(decision)
+        if len(valid_decisions) != len(plan.field_decisions):
+            plan = plan.model_copy(update={"field_decisions": valid_decisions})
 
         if plan.stage != stage or plan.original_url != original_url:
             return self._fallback(
