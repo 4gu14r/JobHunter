@@ -19,6 +19,7 @@ from app.email.gmail import GmailConnector
 from app.ai.vacancy_analyzer import VacancyAnalyzer
 from app.ai.local_filter import classify_email
 from app.database.repository import JobHunterRepository
+from app.profile.profile_store import load_profile
 
 REQUEST_INTERVAL = 5
 MAX_ATTEMPTS = 5
@@ -73,6 +74,96 @@ def local_filter_result(reason):
         "summary": f"Descartado pelo filtro local: {reason}.",
         "missing_information": [],
     }
+
+
+def move_processed_email_to_trash(gmail, repository, message_id: str) -> bool:
+    """Move only after the result is durable in SQLite; retain retry state on failure."""
+    try:
+        gmail.trash_message(message_id)
+        repository.mark_email_trashed(message_id)
+        logging.info("E-mail analisado e salvo no SQLite; movido para a Lixeira: %s", message_id)
+        return True
+    except Exception:
+        logging.exception(
+            "Resultado já salvo no SQLite, mas a ida para a Lixeira falhou; será tentada novamente: %s",
+            message_id,
+        )
+        return False
+
+
+def retry_pending_email_trash(gmail, repository) -> None:
+    for message_id in repository.pending_email_trash():
+        move_processed_email_to_trash(gmail, repository, message_id)
+
+
+def log_triage_summary(repository) -> None:
+    stats = repository.triage_stats()
+    applications = stats["applications"]
+    logging.info(
+        "Resumo acumulado da triagem: e-mails analisados=%s | oportunidades=%s | "
+        "não são vagas=%s | compatíveis (Júnior/Pleno e perfil)=%s | "
+        "fora do perfil/nível=%s | sem aprovação automática=%s | "
+        "histórico sem avaliação=%s | vagas sem link=%s | e-mails aguardando Lixeira=%s",
+        stats["emails_analyzed"],
+        stats["opportunities_identified"],
+        stats["non_opportunities"],
+        stats["fit_apply"],
+        stats["fit_skip"],
+        stats["fit_review"],
+        stats["fit_unassessed"],
+        stats["opportunities_without_link"],
+        stats["emails_pending_trash"],
+    )
+    logging.info("Fila de candidaturas (etapa futura, não executada nesta triagem): %s", applications)
+
+
+def print_triage_summary(repository) -> None:
+    stats = repository.triage_stats()
+    print("\n=== RESUMO DA TRIAGEM — ACUMULADO NO SQLITE ===")
+    print(f"E-mails analisados: {stats['emails_analyzed']}")
+    print(f"Oportunidades reais identificadas: {stats['opportunities_identified']}")
+    print(f"E-mails que não são oportunidades: {stats['non_opportunities']}")
+    print(f"Compatíveis com o perfil (Júnior/Pleno): {stats['fit_apply']}")
+    print(f"Fora do perfil ou acima do nível permitido: {stats['fit_skip']}")
+    print(f"Sem aprovação automática (não vão para candidatura): {stats['fit_review']}")
+    print(f"Oportunidades antigas ainda sem avaliação: {stats['fit_unassessed']}")
+    print(f"Oportunidades sem link de candidatura: {stats['opportunities_without_link']}")
+    print(f"E-mails aguardando nova tentativa de ida à Lixeira: {stats['emails_pending_trash']}")
+    print(f"Fila de candidaturas (etapa 6 ainda não executada): {stats['applications']}")
+
+
+def reassess_existing_opportunities(
+    analyzer,
+    repository,
+    candidate_profile: dict,
+    limit: int = 100,
+) -> int:
+    """Re-evaluate saved opportunities with the candidate profile, without opening portals."""
+    items = repository.unassessed_opportunities(limit=limit)
+    if not items:
+        logging.info("Não há oportunidades antigas aguardando avaliação de perfil.")
+        return 0
+
+    assessed = 0
+    for index, item in enumerate(items):
+        result = item["result"]
+        fit = analyzer.assess_existing_opportunity(result, candidate_profile)
+        result["fit_assessment"] = fit
+        repository.save_opportunity_assessment(item["message_id"], result)
+        assessed += 1
+        logging.info(
+            "Etapa 5: %s | %s | decisão=%s | nível=%s | compatibilidade=%s/100",
+            result.get("company") or "Empresa desconhecida",
+            result.get("position") or "Cargo desconhecido",
+            fit["decision"],
+            fit["seniority"],
+            fit["match_score"],
+        )
+        if index + 1 < len(items):
+            time.sleep(REQUEST_INTERVAL)
+
+    logging.info("Oportunidades antigas reavaliadas: %s", assessed)
+    return assessed
 
 
 def process_pending_applications(repository, limit: int = 1) -> None:
@@ -172,11 +263,14 @@ def process_pending_applications(repository, limit: int = 1) -> None:
     logging.info("Estado da fila de candidaturas: %s", repository.application_stats())
 
 
-def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled=False, application_limit=1):
+def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled=False, application_limit=1, candidate_profile=None):
     recovered = repository.recover_interrupted()
 
     if recovered:
         logging.warning("Mensagens recuperadas: %s", recovered)
+
+    # Retry messages whose analysis was saved but Gmail trash failed in an earlier cycle.
+    retry_pending_email_trash(gmail, repository)
 
     messages = gmail.list_recent_messages(
         query=query,
@@ -239,6 +333,7 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
             if filter_reason:
                 result = local_filter_result(filter_reason)
                 repository.complete(message, result)
+                move_processed_email_to_trash(gmail, repository, message_id)
                 logging.info("Filtro local: %s | %s", filter_reason, subject)
                 continue
 
@@ -253,20 +348,13 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
                 subject=message["subject"],
                 sender=message["sender"],
                 body=message["body"],
+                candidate_profile=candidate_profile,
             )
 
             repository.complete(message, result)
-
-            # A análise e o resultado já estão persistidos no SQLite. Só agora
-            # mover a mensagem para a Lixeira; falha no Gmail não desfaz a análise.
-            try:
-                gmail.trash_message(message_id)
-                logging.info("E-mail analisado movido para a Lixeira: %s", message_id)
-            except Exception:
-                logging.exception(
-                    "Análise salva, mas não foi possível mover o e-mail %s para a Lixeira.",
-                    message_id,
-                )
+            # The result is committed before Gmail is touched. Failed trash moves
+            # remain pending in SQLite and are retried on the next cycle.
+            move_processed_email_to_trash(gmail, repository, message_id)
 
             if result.get("is_job_opportunity") is True:
                 logging.info(
@@ -304,6 +392,7 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
             time.sleep(delay)
 
     logging.info("Estado da fila de e-mails: %s", repository.queue_stats())
+    log_triage_summary(repository)
 
     if apply_enabled:
         recovered_opportunities = repository.enqueue_existing_opportunities()
@@ -342,6 +431,22 @@ def main():
         help="Máximo de candidaturas por ciclo (padrão: 1).",
     )
     parser.add_argument(
+        "--show-summary",
+        action="store_true",
+        help="Mostra totais separados de e-mails, oportunidades e compatibilidade do perfil.",
+    )
+    parser.add_argument(
+        "--reassess-existing-opportunities",
+        action="store_true",
+        help="Reavalia oportunidades já salvas com o perfil; não abre portais nem candidata.",
+    )
+    parser.add_argument(
+        "--reassess-limit",
+        type=int,
+        default=100,
+        help="Máximo de oportunidades antigas avaliadas em uma execução (padrão: 100).",
+    )
+    parser.add_argument(
         "--show-application-logs",
         action="store_true",
         help="Mostra o histórico de eventos das candidaturas no SQLite.",
@@ -370,9 +475,13 @@ def main():
         parser.error("--application-limit deve ser maior que zero.")
     if args.log_limit < 1:
         parser.error("--log-limit deve ser maior que zero.")
+    if args.reassess_limit < 1:
+        parser.error("--reassess-limit deve ser maior que zero.")
 
-    if args.show_application_logs or args.show_failure_insights:
+    if args.show_summary or args.show_application_logs or args.show_failure_insights:
         repository = JobHunterRepository()
+        if args.show_summary:
+            print_triage_summary(repository)
 
         if args.show_application_logs:
             events = repository.list_application_logs(limit=args.log_limit)
@@ -422,9 +531,21 @@ def main():
 
     configure_logging()
 
-    gmail = GmailConnector()
     analyzer = VacancyAnalyzer()
     repository = JobHunterRepository()
+    candidate_profile = load_profile()
+
+    if args.reassess_existing_opportunities:
+        reassess_existing_opportunities(
+            analyzer,
+            repository,
+            candidate_profile,
+            limit=args.reassess_limit,
+        )
+        print_triage_summary(repository)
+        return
+
+    gmail = GmailConnector()
 
     logging.info("JobHunter iniciado.")
 
@@ -438,6 +559,7 @@ def main():
                 args.max_results,
                 apply_enabled=args.apply,
                 application_limit=args.application_limit,
+                candidate_profile=candidate_profile,
             )
         except KeyboardInterrupt:
             logging.info("JobHunter encerrado.")
