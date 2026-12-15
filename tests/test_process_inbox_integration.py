@@ -217,6 +217,42 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
         self.assertEqual(repaired["application_url"], "https://jobs.example.com/intelex")
         self.assertEqual(repaired["fit_assessment"]["decision"], "review")
 
+    def test_exhausted_gemini_503_is_not_retried_again_by_outer_worker(self):
+        from app.ai.gemini import GeminiTemporaryError
+
+        class UnavailableAnalyzer:
+            def __init__(self):
+                self.calls = 0
+
+            def analyze_email(self, **kwargs):
+                self.calls += 1
+                raise GeminiTemporaryError("503 UNAVAILABLE after shared retries")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repository = JobHunterRepository(
+                Path(temp_dir) / "gemini-unavailable.sqlite3"
+            )
+            gmail = FakeGmail()
+            analyzer = UnavailableAnalyzer()
+
+            process_cycle(
+                gmail,
+                analyzer,
+                repository,
+                query="from:jobs@example.com",
+                max_results=10,
+            )
+
+            self.assertEqual(analyzer.calls, 1)
+            self.assertEqual(repository.queue_stats(), {"failed": 1})
+            with repository._connect() as connection:
+                row = connection.execute(
+                    "SELECT attempts, last_error FROM email_queue "
+                    "WHERE message_id = 'gmail-integration-1'"
+                ).fetchone()
+            self.assertEqual(row["attempts"], 1)
+            self.assertIn("503 UNAVAILABLE", row["last_error"])
+
     def test_locally_filtered_email_is_saved_and_preserved_in_inbox(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             repository = JobHunterRepository(
