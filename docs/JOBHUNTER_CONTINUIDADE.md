@@ -354,6 +354,31 @@ Testes unitários do contrato e das decisões do pensador ficam em `tests/test_t
 - Aceites obrigatórios já autorizados pelo candidato podem ser realizados; marketing e compartilhamentos opcionais permanecem desmarcados.
 - A navegação Empregare ainda precisa de validação real no WSL/Chromium autenticado; não considerar o adaptador testado em portal real somente pelos testes unitários.
 
+## Gitflow — rotina obrigatória de entrega e sincronização local
+
+Para **toda PR de desenvolvimento** destinada a `develop`:
+
+1. Executar CI e corrigir qualquer falha; nunca fazer merge com check vermelho ou pendente.
+2. Assim que todos os checks obrigatórios ficarem verdes, fazer o merge da PR para `develop`, sem deixar a PR concluída aberta e sem esperar o usuário pedir novamente.
+3. Na mesma resposta, sempre entregar um bloco completo de comandos WSL para sincronizar `develop`, ativar o ambiente virtual, validar os testes e iniciar a aplicação local.
+4. O comando padrão de inicialização é `python scripts/process_inbox.py --watch --interval 300 --max-results 100`, sem `--apply`. Execução de candidaturas reais só deve ser iniciada quando a etapa específica estiver validada e houver autorização operacional já definida.
+5. Se a PR afetar configuração, dependências, ambiente isolado ou execução, adaptar o bloco de sincronização/teste/inicialização aos passos específicos da mudança, preservando arquivos locais e dados do usuário.
+6. Não considerar o trabalho entregue apenas por abrir a PR ou fazer merge: a resposta deve incluir o comando WSL pós-merge e informar o que ele executa.
+
+Bloco-base pós-merge:
+
+```bash
+cd ~/projects/JobHunter
+git fetch origin
+git switch develop
+git pull --ff-only origin develop
+source .venv/bin/activate
+python -m pytest -q
+python scripts/process_inbox.py --watch --interval 300 --max-results 100
+```
+
+O modo padrão inicia o monitoramento de e-mails e não executa candidaturas. Nunca acrescentar `--apply` por padrão.
+
 ## Gitflow — política permanente de branches (15/12/2026)
 
 A partir desta data, o repositório adota um fluxo Gitflow simplificado:
