@@ -279,6 +279,59 @@ class ApplicationQueueTests(unittest.TestCase):
         self.assertEqual(event["reason_code"], "registered_in_progress")
         self.assertIn("Não reenviar", event["suggested_action"])
 
+    def test_duplicate_tracking_url_is_blocked_and_logged(self):
+        first = {"id": "email-duplicate-1", "subject": "Vaga", "sender": "x", "date": "today"}
+        second = {"id": "email-duplicate-2", "subject": "Vaga", "sender": "x", "date": "today"}
+
+        for message in (first, second):
+            self.repository.enqueue([message])
+            self.repository.mark_processing(message["id"])
+            self.repository.complete(message, {
+                "is_job_opportunity": True,
+                "company": "Empresa",
+                "position": "Analista",
+                "application_url": (
+                    "https://jobs.example.com/vacancy/123"
+                    if message["id"] == "email-duplicate-1"
+                    else "HTTPS://JOBS.EXAMPLE.COM:443/vacancy/123/?utm_source=alert#apply"
+                ),
+            })
+
+        self.assertEqual(self.repository.application_stats(), {"pending": 1})
+        events = self.repository.list_application_logs(
+            message_id="email-duplicate-2",
+            limit=5,
+        )
+        self.assertEqual(events[0]["reason_code"], "duplicate_application_url")
+        self.assertEqual(events[0]["status"], "skipped")
+
+    def test_log_uses_actual_ats_domain_when_report_identifies_it(self):
+        message = {"id": "email-ats-domain", "subject": "Vaga", "sender": "x", "date": "today"}
+        self.repository.enqueue([message])
+        self.repository.mark_processing(message["id"])
+        self.repository.complete(message, {
+            "is_job_opportunity": True,
+            "company": "EY",
+            "position": "Analista",
+            "application_url": "https://www.linkedin.com/comm/jobs/view/123",
+        })
+        self.assertTrue(self.repository.mark_application_processing(message["id"]))
+        self.repository.finish_application(
+            message["id"],
+            "needs_intervention",
+            report=(
+                "STATUS: needs_intervention\\n"
+                "Portal: EY Careers (SuccessFactors)\\n"
+                "Pendências: Domínio career5.successfactors.eu não autorizado."
+            ),
+        )
+        event = self.repository.list_application_logs(
+            message_id=message["id"],
+            limit=1,
+        )[0]
+        self.assertEqual(event["portal_host"], "career5.successfactors.eu")
+        self.assertEqual(event["reason_code"], "domain_not_authorized")
+
     def test_non_job_email_does_not_create_application(self):
         message = {"id": "email-4", "subject": "Marketing", "sender": "x", "date": "today"}
         self.repository.enqueue([message])
