@@ -98,11 +98,11 @@ def _http_status(error: Exception) -> int | None:
                 return status
 
         message = str(current).lower()
-        if re.search(r"\\b429\\b", message) or any(term in message for term in (
+        if re.search(r"\b429\b", message) or any(term in message for term in (
             "resource_exhausted", "quota exceeded", "rate limit",
         )):
             return 429
-        if re.search(r"\\b503\\b", message) or "service unavailable" in message:
+        if re.search(r"\b503\b", message) or "service unavailable" in message:
             return 503
         if "unavailable" in message and ("google" in message or "gemini" in message):
             return 503
@@ -126,9 +126,9 @@ def retry_delay(error: Exception, attempt: int = 0) -> float:
     message = str(error)
 
     patterns = (
-        r"retry in\\s+([\\d.]+)\\s*s",
-        r"retryDelay['\\"]?\\s*[:=]\\s*['\\"]?([\\d.]+)\\s*s",
-        r"retry after\\s+([\\d.]+)",
+        r"retry in\s+([\d.]+)\s*s",
+        r"retryDelay['"]?\s*[:=]\s*['"]?([\d.]+)\s*s",
+        r"retry after\s+([\d.]+)",
     )
 
     for pattern in patterns:
@@ -213,7 +213,7 @@ async def _wait_after_retryable_error(error: Exception, attempt: int) -> None:
 
 
 class RateLimitedGoogleModel(GoogleModel):
-    """GoogleModel com controle global de frequência e retentativa de 429."""
+    """GoogleModel com controle global e retentativa de erros Gemini 429/503."""
 
     async def request(
         self,
