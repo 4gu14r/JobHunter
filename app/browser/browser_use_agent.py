@@ -780,10 +780,12 @@ FINALIZAÇÃO:
 - Não declare sucesso só porque clicou em Enviar/Concluir.
 
 CREDENCIAIS:
-- Informe CREDENTIALS_ACTION: SAVE somente se uma nova conta foi criada
-  ou uma senha foi redefinida e o portal aceitou a operação.
-- Informe CREDENTIALS_ACTION: KEEP se uma credencial já salva foi utilizada.
-- Informe CREDENTIALS_ACTION: NONE nos demais casos.
+- Informe CREDENTIALS_ACTION: SAVE se uma conta foi criada, uma senha foi
+  redefinida ou uma das senhas candidatas autenticou com sucesso e ainda não
+  havia credencial específica salva para este portal.
+- Informe CREDENTIALS_ACTION: KEEP somente quando a credencial específica
+  já salva para este portal foi aceita.
+- Informe CREDENTIALS_ACTION: NONE quando nenhuma credencial foi validada.
 - Se SAVE, informe CREDENTIALS_PASSWORD_SOURCE: candidate_1, candidate_2
   ou generated, conforme a senha que o portal aceitou.
 - Nunca inclua valores de usuário, senha ou códigos no relatório.
