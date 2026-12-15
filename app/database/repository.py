@@ -1122,7 +1122,8 @@ class JobHunterRepository:
                 WHERE status = 'failed'
                   AND (
                     UPPER(COALESCE(report, '')) LIKE '%BROWSER_STARTUP_FAILED: YES%'
-                    OR UPPER(COALESCE(report, '')) LIKE '%EXECUTOR ANTERIOR NÃO RETORNOU INVENTÁRIO DE CAMPOS%'
+                    OR UPPER(COALESCE(report, '')) LIKE '%EXECUTOR ANTERIOR%'
+                    AND UPPER(COALESCE(report, '')) LIKE '%RETORNOU INVENT%'
                   )
                 ORDER BY updated_at ASC
                 """
