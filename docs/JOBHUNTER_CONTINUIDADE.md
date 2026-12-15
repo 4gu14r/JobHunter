@@ -47,7 +47,7 @@ O agente deve ser inteligente e autônomo para responder perguntas rotineiras de
 4. Se não houver experiência direta comprovada, não afirmar que existe. Destacar de forma honesta atividades relacionadas, conhecimentos já demonstrados, capacidade de aprendizagem ou interesse em desenvolver a competência.
 5. Não inventar empresas, cargos, períodos, formação, certificações, ferramentas dominadas, projetos, resultados, números, métricas ou responsabilidades.
 6. Não inventar dados pessoais desconhecidos (por exemplo, endereço, documento, disponibilidade, pretensão já acordada ou datas).
-7. Se um campo obrigatório exigir um fato pessoal desconhecido e não houver resposta honesta possível com o perfil disponível, interromper somente aquela candidatura e solicitar a informação necessária. As demais vagas independentes podem continuar.
+7. Se um campo obrigatório exigir um fato pessoal ausente no perfil e em documentos autorizados, bloquear somente aquela candidatura, registrar o dado ausente e continuar as demais vagas, sem solicitar informação ao usuário.
 
 **A autonomia desejada é autonomia para formular e decidir com bom senso usando informações verdadeiras — não autorização para fabricar qualificações ou fatos pessoais.**
 
@@ -61,16 +61,17 @@ O agente deve ser inteligente e autônomo para responder perguntas rotineiras de
 - Para salário, usar primeiro a remuneração/faixa expressamente informada no anúncio. Se não houver salário, estimar valor justo com base no mercado, responsabilidades, senioridade e modalidade; referências iniciais definidas: R$ 3.000/mês para júnior CLT e R$ 5.000/mês para júnior PJ. Não reduzir a pretensão por desemprego.
 - Não inferir atributos pessoais sensíveis.
 
-## 5. Intervenções humanas realmente necessárias
+## 5. Única intervenção humana permitida
 
-O agente deve minimizar interrupções. Pedir intervenção somente quando realmente necessário, como:
+A única situação em que o JobHunter deve pausar e solicitar ação do usuário é CAPTCHA ou desafio explícito de verificação humana.
 
-- CAPTCHA ou desafio explícito de verificação humana;
-- autenticação, código OTP ou login que não consiga resolver com sessão autorizada;
-- campo obrigatório que exige informação pessoal factual desconhecida;
-- declaração legal, consentimento ou aceite específico que exija uma decisão pessoal ainda não autorizada.
-
-Uma autorização dada para uma declaração específica de um portal não deve ser generalizada automaticamente para declarações diferentes, marketing, compartilhamento de dados ou outros portais.
+- O usuário autorizou previamente aceitar termos obrigatórios de uso, privacidade e consentimentos necessários à candidatura, sem pedir confirmação novamente.
+- Também autorizou declarações que apenas confirmem a veracidade dos dados já existentes no perfil e no currículo.
+- Não aceitar marketing, publicidade, compartilhamento opcional de dados ou comunicações promocionais.
+- Preencher informações pessoais com os dados existentes no perfil e documentos autorizados. Nunca inventar ou estimar fatos.
+- Se faltar um fato pessoal obrigatório que não esteja em nenhuma fonte autorizada, bloquear somente aquela candidatura, registrar o campo ausente e continuar as demais vagas, sem pedir intervenção.
+- Falhas de autenticação, provedores externos não autorizados, opções de formulário ambíguas e incerteza técnica devem ser registradas como falha/bloqueio da candidatura, nunca como solicitação de intervenção ao usuário.
+- CAPTCHA deve pausar a mesma sessão do navegador e permitir retomada após a resolução manual.
 
 ## 6. Controle de estado e duplicidade
 
@@ -255,7 +256,7 @@ Estes itens fazem parte do escopo desejado, mas não devem ser considerados impl
 3. Agente pensador separado do executor: observar contexto, manter a URL original da vaga, planejar a próxima ação, reconhecer redirecionamentos e páginas intermediárias, verificar o objetivo da navegação e entregar ações concretas ao executor. Evitar buscas genéricas quando já existe URL de oportunidade.
 4. Empregare e demais ATS: permanecer na vaga identificada pelo link recebido; não desviar para pesquisa de vagas. Se perder a referência, interromper com diagnóstico em vez de iniciar uma busca aleatória.
 5. Vagas encerradas: verificar disponibilidade antes de preencher; registrar expiração/encerramento e impedir repetição automática até haver evidência de reabertura.
-6. Contas de portais: permitir uma lista local de endereços de e-mail autorizados para identificar qual conta do usuário pode estar associada ao portal. Usar apenas fluxos oficiais de login/recuperação. Não testar listas de senhas, não fazer força bruta e não armazenar senhas em arquivos de texto; usar o cofre local criptografado e exigir intervenção quando necessário.
+6. Contas de portais: permitir uma lista local de endereços de e-mail autorizados para identificar qual conta do usuário pode estar associada ao portal. Usar apenas fluxos oficiais de login/recuperação. Não testar listas de senhas, não fazer força bruta e não armazenar senhas em arquivos de texto; usar o cofre local criptografado. A única intervenção manual permitida é CAPTCHA.
 7. Diagnóstico e aprendizado: relacionar falhas por portal, etapa, seletor, agente e versão; consultar histórico antes de novas tentativas; aplicar regras seguras e recomendações verificáveis. Não autoalterar código nem repetir submissões ambíguas.
 8. Fluxo de candidatura: Gmail → link original → análise → navegação dinâmica → ATS → validação da vaga → formulário → verificação da confirmação → SQLite. Uma candidatura registrada, uma vaga encerrada, uma intervenção e uma falha técnica são estados distintos.
 9. Dados pessoais: preservar valores equivalentes, não reanexar currículo existente, preencher apenas campos necessários e não inventar dados.
@@ -271,7 +272,7 @@ O módulo `app/ai/thinking_agent.py` separa planejamento e execução:
 - O retorno é validado por um modelo Pydantic estrito; somente ações enumeradas são aceitas.
 - O plano mantém a URL original byte a byte e limita a quantidade máxima de navegações.
 - Na descoberta, o plano só pode autorizar abrir a URL original.
-- Depois da descoberta, o pensador decide entre continuar na mesma candidatura, parar por vaga encerrada, solicitar intervenção ou interromper por incerteza.
+- Depois da descoberta, o pensador decide entre continuar na mesma candidatura, parar por vaga encerrada, solicitar intervenção exclusivamente por CAPTCHA ou encerrar por incerteza sem interromper o usuário.
 - Para classificar vaga encerrada ou intervenção humana, exige evidência literal presente no relatório do executor.
 - Resposta inválida, URL alterada, ação desconhecida ou falta de evidência resulta em modo seguro, sem busca alternativa.
 - O pensador não recebe ferramentas de navegador e não produz código, seletores ou comandos executáveis. O Browser Use continua sendo o executor.
