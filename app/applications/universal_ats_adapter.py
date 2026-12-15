@@ -130,6 +130,6 @@ ADAPTADOR UNIVERSAL ATS:
     empregare = EmpregareAdapter.guidance("https://www.empregare.com", vacancy)
     return (
         generic
-        + "\\n\\nSE O REDIRECIONAMENTO CHEGAR AO EMPREGARE, APLIQUE ESTAS REGRAS:\\n"
+        + "\n\nSE O REDIRECIONAMENTO CHEGAR AO EMPREGARE, APLIQUE ESTAS REGRAS:\n"
         + empregare
     )
