@@ -1112,6 +1112,57 @@ class JobHunterRepository:
 
             return self._standalone_application_status(connection, target)
 
+    def requeue_browser_startup_failures(self) -> int:
+        """Reabre somente falhas em que o agente não chegou a obter estado da página."""
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT message_id, application_url, company, position, attempts
+                FROM application_queue
+                WHERE status = 'failed'
+                  AND (
+                    UPPER(COALESCE(report, '')) LIKE '%BROWSER_STARTUP_FAILED: YES%'
+                    OR UPPER(COALESCE(report, '')) LIKE '%EXECUTOR ANTERIOR%'
+                    AND UPPER(COALESCE(report, '')) LIKE '%RETORNOU INVENT%'
+                  )
+                ORDER BY updated_at ASC
+                """
+            ).fetchall()
+
+            recovered = 0
+            for row in rows:
+                cursor = connection.execute(
+                    """
+                    UPDATE application_queue
+                    SET status = 'pending',
+                        last_error = NULL,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE message_id = ? AND status = 'failed'
+                    """,
+                    (row["message_id"],),
+                )
+                if cursor.rowcount != 1:
+                    continue
+                recovered += 1
+                insert_application_log(
+                    connection,
+                    message_id=row["message_id"],
+                    company=row["company"],
+                    position=row["position"],
+                    application_url=row["application_url"],
+                    attempt=row["attempts"],
+                    event_type="retried",
+                    stage="browser_startup",
+                    status="pending",
+                    reason_code="browser_startup_retry",
+                    reason=(
+                        "Falha anterior ocorreu antes de o agente obter inventário/estado "
+                        "da página; liberada nova tentativa após corrigir o ciclo do Chromium."
+                    ),
+                    suggested_action="Iniciar uma nova sessão limpa do navegador.",
+                )
+            return recovered
+
     def blocking_status_for_vacancy(
         self,
         application_url: str,

@@ -33,7 +33,33 @@ class FakeBrowser:
         self.closed = True
 
 
+class FakeConnectBrowser:
+    def __init__(self):
+        self.closed = False
+
+    async def close(self):
+        self.closed = True
+
+
 class StagehandWorkerLaunchTests(unittest.TestCase):
+    def test_close_command_closes_the_browser_attached_by_cdp(self):
+        local = FakeLocalBrowser()
+        attached = FakeConnectBrowser()
+
+        async def connect(*, cdp_url):
+            if cdp_url != "http://127.0.0.1:9222":
+                raise AssertionError("CDP incorreto")
+            return attached
+
+        local.connect = connect
+        fake_stagehand = types.ModuleType("stagehand")
+        fake_stagehand.local_browser = local
+
+        with patch.dict(sys.modules, {"stagehand": fake_stagehand}):
+            asyncio.run(stagehand_worker.close_browser("http://127.0.0.1:9222"))
+
+        self.assertTrue(attached.closed)
+
     def test_local_browser_is_kept_alive_for_cdp_handoff(self):
         local = FakeLocalBrowser()
         fake_stagehand = types.ModuleType("stagehand")

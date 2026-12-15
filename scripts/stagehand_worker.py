@@ -71,6 +71,15 @@ async def launch(user_data_dir: Path, keep_process: bool = False) -> None:
         raise
 
 
+async def close_browser(cdp_url: str) -> None:
+    """Reanexa ao Chromium persistente e encerra o processo real do navegador."""
+    from stagehand import local_browser
+
+    browser = await local_browser.connect(cdp_url=cdp_url)
+    await browser.close()
+    emit({"available": True, "closed": True, "cdp_url": cdp_url})
+
+
 async def inspect(cdp_url: str, model: str) -> None:
     from stagehand import Stagehand, local_browser
 
@@ -113,7 +122,7 @@ async def inspect(cdp_url: str, model: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("launch", "inspect"))
+    parser.add_argument("command", choices=("launch", "inspect", "close"))
     parser.add_argument("--user-data-dir")
     parser.add_argument("--cdp-url")
     parser.add_argument("--model", default="google/gemini-3.8-flash")
@@ -129,10 +138,14 @@ def main() -> int:
             if not args.user_data_dir:
                 raise ValueError("--user-data-dir é obrigatório.")
             asyncio.run(launch(Path(args.user_data_dir), keep_process=args.keep_process))
-        else:
+        elif args.command == "inspect":
             if not args.cdp_url:
                 raise ValueError("--cdp-url é obrigatório.")
             asyncio.run(inspect(args.cdp_url, args.model))
+        else:
+            if not args.cdp_url:
+                raise ValueError("--cdp-url é obrigatório.")
+            asyncio.run(close_browser(args.cdp_url))
         return 0
     except Exception as error:
         emit({

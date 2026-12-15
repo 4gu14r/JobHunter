@@ -353,6 +353,7 @@ def reassess_existing_opportunities(
 def process_pending_applications(repository, limit: int = 1) -> None:
     """Executa somente vagas aprovadas, uma por vez, sem repetir resultados ambíguos."""
     from app.browser.browser_use_agent import BrowserUseAgent
+    from app.browser.stagehand_inspector import StagehandStartupError
 
     recovered = repository.recover_interrupted_applications()
     if recovered:
@@ -484,6 +485,27 @@ def process_pending_applications(repository, limit: int = 1) -> None:
             logging.info("Resultado da candidatura: %s | %s", status, position)
             if report:
                 logging.info("Relatório do agente: %s", report[:3500])
+
+        except StagehandStartupError as error:
+            repository.finish_application(
+                message_id,
+                "failed",
+                report=(
+                    "STATUS: failed\n"
+                    "BROWSER_STARTUP_FAILED: YES\n"
+                    "O Chromium não iniciou corretamente. A fila foi pausada "
+                    "para não abrir outras janelas vazias nem consumir novas chamadas Gemini."
+                ),
+                error=str(error),
+            )
+            logging.error(
+                "Inicialização do Chromium falhou em %s | %s; a fila restante permanecerá pending: %s",
+                company,
+                position,
+                error,
+            )
+            processed += 1
+            break
 
         except KeyboardInterrupt:
             # Uma interrupção durante o navegador não pode provocar reenvio.
@@ -812,6 +834,11 @@ def main():
         help="Executa somente candidaturas já aprovadas no SQLite, sem consultar o Gmail.",
     )
     parser.add_argument(
+        "--retry-browser-startup-failures",
+        action="store_true",
+        help="Recupera somente falhas comprovadas de inicialização do Chromium sem página carregada e executa a fila.",
+    )
+    parser.add_argument(
         "--show-opportunities",
         action="store_true",
         help="Lista cada oportunidade distinta, decisão de perfil, pontuação e motivos.",
@@ -923,6 +950,18 @@ def main():
                 )
                 print(f"  Próxima ação: {insight['suggested_action']}")
 
+        return
+
+    if args.retry_browser_startup_failures:
+        if os.getenv("JOBHUNTER_ALLOW_GEMINI", "").lower() != "true":
+            parser.error("Configure JOBHUNTER_ALLOW_GEMINI=true no arquivo .env.")
+        configure_logging()
+        repository = JobHunterRepository()
+        recovered = repository.requeue_browser_startup_failures()
+        print(f"Falhas de inicialização do Chromium recuperadas: {recovered}")
+        if recovered:
+            process_pending_applications(repository, limit=args.application_limit)
+        print("Estados finais da fila:", repository.application_stats())
         return
 
     if args.apply_pending:
