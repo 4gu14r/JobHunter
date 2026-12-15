@@ -59,7 +59,7 @@ class EmpregareAdapter:
                     f"Se for indispensável localizar a oportunidade, use somente a busca exata "
                     f"'{exact_terms}'. Não pesquise apenas a empresa, não abra resultados "
                     "parecidos e não escolha por ordem/recência. Confirme cargo e empresa e, "
-                    "quando disponível, localidade. Se não houver um único resultado inequívoco, "
+                    "quando disponível, localidade. Exija correspondência inequívoca. Se não houver um único resultado inequívoco, "
                     "registre falha somente desta candidatura e siga a fila; não solicite "
                     "informações ao usuário."
                 )
@@ -67,7 +67,7 @@ class EmpregareAdapter:
                 discovery_rule = (
                     "O link original caiu em uma página genérica do Empregare e faltam cargo "
                     "ou empresa para uma busca exata. Não faça busca genérica; registre falha "
-                    "somente desta candidatura e continue a fila, sem solicitar intervenção."
+                    "somente desta candidatura e continue a fila, sem chamar o usuário."
                 )
         else:
             discovery_rule = (
@@ -89,7 +89,7 @@ ADAPTADOR UNIVERSAL ATS:
 - Termos obrigatórios e declarações já autorizadas pelo candidato podem ser aceitos;
   mantenha marketing e compartilhamento promocional opcionais desmarcados.
 - Se a página deixar de corresponder à vaga, registre falha somente desta candidatura
-  e prossiga com a próxima; nunca solicite intervenção por incerteza técnica.
+  e prossiga com a próxima; sem pausa humana por incerteza técnica.
 
 REGRAS ESPECÍFICAS — EMPREGARE:
 - Considere /pt-br/vagas, /pt-br/entrar, /pt-br/login e a página inicial como rotas
