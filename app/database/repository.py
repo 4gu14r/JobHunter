@@ -609,6 +609,7 @@ class JobHunterRepository:
                 SELECT message_id, subject, trash_status
                 FROM processed_emails
                 WHERE is_job_opportunity = 0
+                  AND email_category <> 'professional_notification'
                   AND trash_status IN ('pending_restore', 'pending', 'trashed')
                 ORDER BY analyzed_at ASC
                 LIMIT ?
