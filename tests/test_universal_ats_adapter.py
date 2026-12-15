@@ -56,7 +56,7 @@ class UniversalATSAdapterTests(unittest.TestCase):
         self.assertIn("Analista de Sistemas Sicoob Brasília/DF", guidance)
         self.assertIn("Não pesquise apenas a empresa", guidance)
         self.assertIn("correspondência", guidance)
-        self.assertIn("continue a fila", guidance)
+        self.assertIn("siga a fila", guidance)
 
     def test_missing_job_identity_fails_only_this_application(self):
         guidance = EmpregareAdapter.guidance(
