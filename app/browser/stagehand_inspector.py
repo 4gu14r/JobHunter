@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import os
+import selectors
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +43,11 @@ class StagehandInspector:
     Stagehand 4.x exige websockets 16.x, enquanto o Browser Use 1.0.9 do
     projeto mantém websockets 15.0.1. Por isso o SDK roda em .venv-stagehand
     separado e se conecta ao Chromium compartilhado por CDP.
+
+    O processo que inicia o Chromium permanece vivo durante a candidatura.
+    Encerrar o worker logo após retornar o CDP também encerra o Chromium local,
+    mesmo com keep_alive=True; o Browser Use fecha o navegador antes de o worker
+    persistente ser finalizado.
     """
 
     def __init__(self) -> None:
@@ -48,12 +55,43 @@ class StagehandInspector:
             "JOBHUNTER_STAGEHAND_MODEL",
             "google/gemini-3.8-flash",
         )
+        self._browser_worker: subprocess.Popen[str] | None = None
 
     @staticmethod
     def _python() -> Path | None:
         configured = os.getenv("JOBHUNTER_STAGEHAND_PYTHON")
         candidate = Path(configured).expanduser() if configured else STAGEHAND_PYTHON
         return candidate if candidate.is_file() else None
+
+    @staticmethod
+    def _stop_process(process: subprocess.Popen[str]) -> None:
+        try:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+        except OSError:
+            try:
+                process.kill()
+                process.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        finally:
+            if process.stdout is not None:
+                try:
+                    process.stdout.close()
+                except OSError:
+                    pass
+
+    def close_browser_worker(self) -> None:
+        """Encerra o processo Stagehand depois que o Browser Use fecha o Chrome."""
+        process = self._browser_worker
+        self._browser_worker = None
+        if process is not None:
+            self._stop_process(process)
 
     def _run_worker(self, *arguments: str, timeout: int = 90) -> dict[str, Any]:
         python = self._python()
@@ -104,15 +142,77 @@ class StagehandInspector:
         }
 
     def launch_browser(self, user_data_dir: Path) -> str | None:
-        """Inicia Chromium pelo Stagehand e devolve o endpoint CDP."""
-        result = self._run_worker(
-            "launch",
-            "--user-data-dir",
-            str(user_data_dir),
-            timeout=60,
-        )
-        cdp_url = result.get("cdp_url")
-        return str(cdp_url) if result.get("available") and cdp_url else None
+        """Inicia Chromium e mantém seu processo proprietário vivo durante a sessão."""
+        self.close_browser_worker()
+        python = self._python()
+        if python is None or not STAGEHAND_WORKER.is_file():
+            return None
+
+        process: subprocess.Popen[str] | None = None
+        try:
+            process = subprocess.Popen(
+                [
+                    str(python),
+                    str(STAGEHAND_WORKER),
+                    "launch",
+                    "--user-data-dir",
+                    str(user_data_dir),
+                    "--keep-process",
+                ],
+                cwd=PROJECT_ROOT,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                bufsize=1,
+                env=os.environ.copy(),
+            )
+            if process.stdout is None:
+                raise RuntimeError("Não foi possível ler a resposta do worker Stagehand.")
+
+            deadline = time.monotonic() + 60
+            with selectors.DefaultSelector() as selector:
+                selector.register(process.stdout, selectors.EVENT_READ)
+                while time.monotonic() < deadline:
+                    if process.poll() is not None and not selector.select(timeout=0):
+                        raise RuntimeError("Worker Stagehand encerrou antes de devolver o CDP.")
+
+                    events = selector.select(timeout=max(0.0, deadline - time.monotonic()))
+                    if not events:
+                        raise TimeoutError("Tempo esgotado ao iniciar o Chromium pelo Stagehand.")
+
+                    line = process.stdout.readline()
+                    if not line:
+                        raise RuntimeError("Worker Stagehand encerrou sem devolver um resultado.")
+
+                    try:
+                        payload = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+
+                    if not isinstance(payload, dict):
+                        continue
+                    if not payload.get("available"):
+                        reason = payload.get("error") or "Worker Stagehand falhou."
+                        raise RuntimeError(str(reason))
+
+                    cdp_url = payload.get("cdp_url")
+                    if not cdp_url:
+                        raise RuntimeError("Stagehand não retornou endpoint CDP.")
+
+                    if process.poll() is not None:
+                        raise RuntimeError("Worker Stagehand encerrou logo após iniciar o Chromium.")
+
+                    self._browser_worker = process
+                    process = None
+                    return str(cdp_url)
+
+            raise TimeoutError("Tempo esgotado ao iniciar o Chromium pelo Stagehand.")
+        except (OSError, RuntimeError, TimeoutError, ValueError):
+            return None
+        finally:
+            if process is not None:
+                self._stop_process(process)
 
     def inspect_fields(self, cdp_url: str | None) -> dict[str, Any]:
         """Extrai inventário da página atual sem realizar ações de escrita."""
