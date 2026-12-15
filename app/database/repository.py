@@ -143,7 +143,10 @@ class JobHunterRepository:
                 # marked as completed.
                 connection.execute("""
                     UPDATE processed_emails
-                    SET trash_status = 'pending'
+                    SET trash_status = CASE
+                        WHEN is_job_opportunity = 1 THEN 'pending'
+                        ELSE 'not_required'
+                    END
                 """)
 
     def enqueue(self, messages: list[dict[str, Any]]) -> int:
@@ -276,13 +279,16 @@ class JobHunterRepository:
         return None
 
     def complete(self, message: dict[str, Any], result: dict[str, Any]) -> None:
-        """Persist the email result before it becomes eligible for Gmail trash."""
+        """Persist results; only actual job-vacancy emails are eligible for Gmail trash."""
+        trash_status = (
+            "pending" if result.get("is_job_opportunity") is True else "not_required"
+        )
         with self._connect() as connection:
             connection.execute("""
                 INSERT OR REPLACE INTO processed_emails (
                     message_id, thread_id, sender, subject, email_date,
                     is_job_opportunity, confidence, result_json, trash_status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 message["id"],
                 message.get("thread_id") or message.get("threadId"),
@@ -292,6 +298,7 @@ class JobHunterRepository:
                 int(result.get("is_job_opportunity") is True),
                 result.get("confidence"),
                 json.dumps(result, ensure_ascii=False),
+                trash_status,
             ))
 
             connection.execute("""
@@ -440,16 +447,47 @@ class JobHunterRepository:
                         suggested_action="A candidatura somente poderá começar em uma etapa posterior, após validação do fluxo de navegação.",
                     )
 
+    def is_job_opportunity(self, message_id: str) -> bool:
+        with self._connect() as connection:
+            row = connection.execute("""
+                SELECT is_job_opportunity
+                FROM processed_emails
+                WHERE message_id = ?
+            """, (message_id,)).fetchone()
+        return bool(row and row["is_job_opportunity"])
+
     def processed_emails_for_trash_audit(self, limit: int = 5000) -> list[dict[str, Any]]:
-        """Return processed messages whose actual Gmail label needs reconciliation."""
+        """Return only actual vacancy emails eligible for the Gmail trash."""
         with self._connect() as connection:
             rows = connection.execute("""
                 SELECT message_id, subject, trash_status
                 FROM processed_emails
+                WHERE is_job_opportunity = 1
                 ORDER BY analyzed_at ASC
                 LIMIT ?
             """, (max(1, min(int(limit), 10000)),)).fetchall()
         return [dict(row) for row in rows]
+
+    def processed_non_opportunities_for_restore(self, limit: int = 5000) -> list[dict[str, Any]]:
+        """Return non-vacancy emails previously marked pending/trashed by older code."""
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT message_id, subject, trash_status
+                FROM processed_emails
+                WHERE is_job_opportunity = 0
+                  AND trash_status IN ('pending', 'trashed')
+                ORDER BY analyzed_at ASC
+                LIMIT ?
+            """, (max(1, min(int(limit), 10000)),)).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_email_trash_not_required(self, message_id: str) -> None:
+        with self._connect() as connection:
+            connection.execute("""
+                UPDATE processed_emails
+                SET trash_status = 'not_required'
+                WHERE message_id = ? AND is_job_opportunity = 0
+            """, (message_id,))
 
     def mark_email_trash_pending(self, message_id: str) -> None:
         with self._connect() as connection:
@@ -472,7 +510,7 @@ class JobHunterRepository:
             rows = connection.execute("""
                 SELECT message_id
                 FROM processed_emails
-                WHERE trash_status = 'pending'
+                WHERE is_job_opportunity = 1 AND trash_status = 'pending'
                 ORDER BY analyzed_at ASC
                 LIMIT ?
             """, (max(1, min(int(limit), 500)),)).fetchall()
@@ -503,7 +541,13 @@ class JobHunterRepository:
             "opportunities_without_link": 0,
             "emails_pending_trash": 0,
             "emails_trashed_confirmed": sum(
-                1 for row in rows if row["trash_status"] == "trashed"
+                1 for row in rows
+                if row["is_job_opportunity"] and row["trash_status"] == "trashed"
+            ),
+            "emails_non_opportunities_awaiting_restore": sum(
+                1 for row in rows
+                if not row["is_job_opportunity"]
+                and row["trash_status"] in {"pending", "trashed"}
             ),
             "applications": {row["status"]: row["total"] for row in app_rows},
             "applications_confirmed": sum(
@@ -515,7 +559,7 @@ class JobHunterRepository:
 
         opportunities: dict[tuple[str, ...], dict[str, Any]] = {}
         for row in rows:
-            if row["trash_status"] == "pending":
+            if row["is_job_opportunity"] and row["trash_status"] == "pending":
                 stats["emails_pending_trash"] += 1
             if not row["is_job_opportunity"]:
                 stats["non_opportunities"] += 1
