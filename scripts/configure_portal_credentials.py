@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app.security.credential_vault import CredentialVault, VAULT_PATH
+from app.profile.profile_store import load_profile
 
 
 def _write_private_file(path: Path, value: str) -> None:
@@ -55,7 +56,14 @@ def main() -> int:
 
     vault = CredentialVault(VAULT_PATH, master)
 
-    email = input("Seu e-mail usado nos portais: ").strip()
+    profile = load_profile()
+    candidate = profile.get("candidate") or {}
+    email = str(candidate.get("primary_email") or candidate.get("email") or "").strip()
+    if email:
+        print(f"Usando o e-mail já cadastrado no perfil: {email}")
+    else:
+        email = input("E-mail usado nos portais (não encontrado no perfil): ").strip()
+
     first = getpass.getpass("Primeira senha candidata: ")
     second = getpass.getpass("Segunda senha candidata (ENTER para pular): ")
     passwords = [value for value in (first, second) if value]
