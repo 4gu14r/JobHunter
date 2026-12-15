@@ -33,6 +33,8 @@ def validate_application_url(url: str) -> str:
         raise ValueError("Link vazio.")
 
     url = url.strip()
+    if any(ord(char) < 32 or ord(char) == 127 for char in url):
+        raise ValueError("O link contém caracteres de controle.")
     parsed = urlsplit(url)
 
     if parsed.scheme.lower() != "https" or not parsed.hostname:
