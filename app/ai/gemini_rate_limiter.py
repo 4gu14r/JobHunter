@@ -127,7 +127,7 @@ def retry_delay(error: Exception, attempt: int = 0) -> float:
 
     patterns = (
         r"retry in\s+([\d.]+)\s*s",
-        r"retryDelay['"]?\s*[:=]\s*['"]?([\d.]+)\s*s",
+        r"""retryDelay['"]?\s*[:=]\s*['"]?([\d.]+)\s*s""",
         r"retry after\s+([\d.]+)",
     )
 
