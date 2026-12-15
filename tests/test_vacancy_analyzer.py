@@ -66,6 +66,8 @@ class VacancyAnalyzerFitTests(unittest.TestCase):
         self.assertEqual(len(fake.prompts), 1)
         self.assertEqual(result["fit_assessment"]["decision"], "apply")
         self.assertIn("Desenvolvedor Pleno", fake.prompts[0])
+        self.assertIn("ESTÁGIO/TRAINEE, JÚNIOR e PLENO", fake.prompts[0])
+        self.assertNotIn("Estágio/trainee fica fora", fake.prompts[0])
         self.assertIn("Python", fake.prompts[0])
         self.assertNotIn("private@example.com", fake.prompts[0])
         self.assertNotIn("Nome Privado", fake.prompts[0])
