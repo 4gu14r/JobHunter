@@ -44,7 +44,7 @@ class StagehandInspectorTests(unittest.TestCase):
             return_value=False,
         ):
             with self.assertRaisesRegex(RuntimeError, "SDK Stagehand"):
-                StagehandInspector.launch_browser.__func__(None, None)
+                StagehandInspector.launch_browser(None)
 
 
 if __name__ == "__main__":
