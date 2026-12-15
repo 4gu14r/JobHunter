@@ -252,7 +252,7 @@ Após o Gemini analisar uma mensagem e o resultado ser persistido no SQLite, o J
 - A mensagem só é movida depois de `repository.complete(...)` concluir a gravação.
 - Se a análise ou a gravação falhar, o e-mail permanece na caixa de entrada.
 - Se a chamada de Lixeira falhar, a análise permanece concluída no SQLite e o erro é registrado; a falha de limpeza não reverte nem reexecuta a análise.
-- Mensagens descartadas pelo filtro local antes da chamada ao Gemini não são movidas por esta regra.
+- Mensagens descartadas pelo filtro local também são persistidas e movidas para a Lixeira; falhas ficam pendentes para nova tentativa.
 - O OAuth passa de `gmail.readonly` para `gmail.modify`; na próxima conexão será necessário consentir novamente. O token anterior não é apagado antes da nova autorização.
 - A Lixeira do Gmail permite recuperação durante o prazo normal do serviço. Não usar exclusão permanente.
 
