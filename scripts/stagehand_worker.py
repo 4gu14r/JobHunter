@@ -17,16 +17,38 @@ def emit(payload: dict) -> None:
     print(json.dumps(payload, ensure_ascii=False, default=str), flush=True)
 
 
+def chromium_executable() -> str | None:
+    configured = os.getenv("JOBHUNTER_CHROMIUM_PATH")
+    if configured and Path(configured).is_file():
+        return configured
+
+    cache = Path.home() / ".cache" / "ms-playwright"
+    patterns = (
+        "chromium-*/chrome-linux64/chrome",
+        "chromium-*/chrome-linux/chrome",
+        "chromium_headless_shell-*/chrome-linux/headless_shell",
+    )
+    candidates = sorted(
+        (path for pattern in patterns for path in cache.glob(pattern) if path.is_file()),
+        reverse=True,
+    )
+    return str(candidates[0]) if candidates else None
+
+
 async def launch(user_data_dir: Path) -> None:
     from stagehand import local_browser
 
     browser = None
     try:
-        browser = await local_browser.launch(
-            headless=False,
-            user_data_dir=str(user_data_dir),
-            preserve_user_data_dir=True,
-        )
+        launch_options = {
+            "headless": False,
+            "user_data_dir": str(user_data_dir),
+            "preserve_user_data_dir": True,
+        }
+        executable = chromium_executable()
+        if executable:
+            launch_options["executable_path"] = executable
+        browser = await local_browser.launch(**launch_options)
         cdp_url = getattr(browser, "cdp_url", None)
         if not cdp_url:
             raise RuntimeError("Stagehand não retornou endpoint CDP.")
