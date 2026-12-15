@@ -445,9 +445,12 @@ def create_application_tools() -> Tools:
                     continue
                 link_host = (urlsplit(url).hostname or "").lower()
                 if not (
-                    link_host == sender_host
-                    or link_host.endswith("." + sender_host)
-                    or sender_host.endswith("." + link_host)
+                    any(
+                        link_host == sender_domain
+                        or link_host.endswith("." + sender_domain)
+                        or sender_domain.endswith("." + link_host)
+                        for sender_domain in sender_domains
+                    )
                     or link_host == domain
                     or link_host.endswith("." + domain)
                     or domain.endswith("." + link_host)
