@@ -76,16 +76,26 @@ def local_filter_result(reason):
     }
 
 
+def _verify_gmail_trash_label(gmail, message_id: str, response=None) -> bool:
+    labels = set(response.get("labelIds", [])) if isinstance(response, dict) else set()
+    if "TRASH" not in labels:
+        labels = set(gmail.get_message_labels(message_id))
+    return "TRASH" in labels
+
+
 def move_processed_email_to_trash(gmail, repository, message_id: str) -> bool:
-    """Move only after the result is durable in SQLite; retain retry state on failure."""
+    """Move only after SQLite commit and mark success only after Gmail confirms TRASH."""
     try:
-        gmail.trash_message(message_id)
+        response = gmail.trash_message(message_id)
+        if not _verify_gmail_trash_label(gmail, message_id, response):
+            raise RuntimeError("Gmail não confirmou a etiqueta TRASH após mover a mensagem.")
         repository.mark_email_trashed(message_id)
-        logging.info("E-mail analisado e salvo no SQLite; movido para a Lixeira: %s", message_id)
+        logging.info("E-mail salvo no SQLite e confirmado na Lixeira do Gmail: %s", message_id)
         return True
-    except Exception:
+    except Exception as error:
+        repository.mark_email_trash_pending(message_id)
         logging.exception(
-            "Resultado já salvo no SQLite, mas a ida para a Lixeira falhou; será tentada novamente: %s",
+            "Resultado salvo no SQLite, mas a Lixeira não foi confirmada; ficará pendente: %s",
             message_id,
         )
         return False
@@ -94,6 +104,43 @@ def move_processed_email_to_trash(gmail, repository, message_id: str) -> bool:
 def retry_pending_email_trash(gmail, repository) -> None:
     for message_id in repository.pending_email_trash():
         move_processed_email_to_trash(gmail, repository, message_id)
+
+
+def repair_processed_email_trash(gmail, repository) -> dict[str, int]:
+    """Reconcile every persisted email against Gmail and move non-TRASH items."""
+    rows = repository.processed_emails_for_trash_audit()
+    totals = {"already_in_trash": 0, "moved_to_trash": 0, "failed": 0}
+
+    for row in rows:
+        message_id = row["message_id"]
+        try:
+            labels = set(gmail.get_message_labels(message_id))
+            if "TRASH" in labels:
+                repository.mark_email_trashed(message_id)
+                totals["already_in_trash"] += 1
+                continue
+
+            response = gmail.trash_message(message_id)
+            if not _verify_gmail_trash_label(gmail, message_id, response):
+                raise RuntimeError("Gmail não confirmou a etiqueta TRASH após mover a mensagem.")
+
+            repository.mark_email_trashed(message_id)
+            totals["moved_to_trash"] += 1
+        except Exception as error:
+            repository.mark_email_trash_pending(message_id)
+            totals["failed"] += 1
+            logging.error(
+                "Não foi possível confirmar a Lixeira para uma mensagem processada (%s): %s",
+                type(error).__name__,
+                str(error)[:300],
+            )
+
+    print("\n=== RECONCILIAÇÃO REAL DA LIXEIRA DO GMAIL ===")
+    print(f"E-mails já estavam na Lixeira: {totals['already_in_trash']}")
+    print(f"E-mails movidos e confirmados na Lixeira: {totals['moved_to_trash']}")
+    print(f"E-mails com falha (continuam pendentes): {totals['failed']}")
+    print(f"Total conferido: {len(rows)}")
+    return totals
 
 
 def log_triage_summary(repository) -> None:
@@ -115,6 +162,11 @@ def log_triage_summary(repository) -> None:
         stats["opportunities_without_link"],
         stats["emails_pending_trash"],
     )
+    logging.info(
+        "Lixeira confirmada no Gmail=%s | candidaturas confirmadas nesta fila=%s",
+        stats["emails_trashed_confirmed"],
+        stats["applications_confirmed"],
+    )
     logging.info("Fila de candidaturas (etapa futura, não executada nesta triagem): %s", applications)
 
 
@@ -130,8 +182,34 @@ def print_triage_summary(repository) -> None:
     print(f"Sem aprovação automática (não vão para candidatura): {stats['fit_review']}")
     print(f"Oportunidades antigas ainda sem avaliação: {stats['fit_unassessed']}")
     print(f"Oportunidades sem link de candidatura: {stats['opportunities_without_link']}")
+    print(f"E-mails confirmados na Lixeira do Gmail: {stats['emails_trashed_confirmed']}")
     print(f"E-mails aguardando nova tentativa de ida à Lixeira: {stats['emails_pending_trash']}")
+    print(f"Candidaturas com registro confirmado nesta fila: {stats['applications_confirmed']}")
     print(f"Fila de candidaturas (etapa 6 ainda não executada): {stats['applications']}")
+
+
+def print_opportunities(repository) -> None:
+    opportunities = repository.list_opportunities()
+    print("\n=== OPORTUNIDADES DISTINTAS IDENTIFICADAS ===")
+    print(f"Total: {len(opportunities)}")
+    if not opportunities:
+        print("Nenhuma oportunidade identificada.")
+        return
+
+    for index, item in enumerate(opportunities, start=1):
+        print(
+            f"\n{index}. {item['company']} | {item['position']} "
+            f"| decisão={item['decision']} | nível={item['seniority']} "
+            f"| compatibilidade={item['match_score']}/100 "
+            f"| confiança={item['confidence']:.2f} "
+            f"| e-mails={item['email_count']}"
+        )
+        for reason in item["reasons"]:
+            print(f"   Motivo: {reason}")
+        for requirement in item["missing_requirements"]:
+            print(f"   Requisito não comprovado: {requirement}")
+        if item["application_url"]:
+            print(f"   Link: {item['application_url']}")
 
 
 def reassess_existing_opportunities(
@@ -415,6 +493,16 @@ def main():
         help="Máximo de candidaturas por ciclo (padrão: 1).",
     )
     parser.add_argument(
+        "--show-opportunities",
+        action="store_true",
+        help="Lista cada oportunidade distinta, decisão de perfil, pontuação e motivos.",
+    )
+    parser.add_argument(
+        "--repair-processed-email-trash",
+        action="store_true",
+        help="Confere a etiqueta real do Gmail e move para a Lixeira todos os e-mails já persistidos no SQLite.",
+    )
+    parser.add_argument(
         "--show-summary",
         action="store_true",
         help="Mostra totais separados de e-mails, oportunidades e compatibilidade do perfil.",
@@ -462,10 +550,13 @@ def main():
     if args.reassess_limit < 1:
         parser.error("--reassess-limit deve ser maior que zero.")
 
-    if args.show_summary or args.show_application_logs or args.show_failure_insights:
+    if args.show_summary or args.show_opportunities or args.show_application_logs or args.show_failure_insights:
         repository = JobHunterRepository()
         if args.show_summary:
             print_triage_summary(repository)
+
+        if args.show_opportunities:
+            print_opportunities(repository)
 
         if args.show_application_logs:
             events = repository.list_application_logs(limit=args.log_limit)
@@ -508,6 +599,15 @@ def main():
                 )
                 print(f"  Próxima ação: {insight['suggested_action']}")
 
+        return
+
+    if args.repair_processed_email_trash:
+        configure_logging()
+        repository = JobHunterRepository()
+        gmail = GmailConnector()
+        gmail.connect()
+        repair_processed_email_trash(gmail, repository)
+        print_triage_summary(repository)
         return
 
     if os.getenv("JOBHUNTER_ALLOW_GEMINI", "").lower() != "true":

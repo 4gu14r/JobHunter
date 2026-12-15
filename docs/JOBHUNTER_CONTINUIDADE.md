@@ -432,7 +432,11 @@ A partir desta data, o repositório adota um fluxo Gitflow simplificado:
 - `processed_emails.is_job_opportunity` sustenta a contagem de alertas que continham vagas. A contagem de oportunidades distintas usa URL canônica (ou empresa+cargo quando não há URL), evitando contar alertas duplicados como vagas diferentes.
 - `python scripts/process_inbox.py --show-summary` exibe e-mails analisados, e-mails que continham vaga, oportunidades distintas após deduplicação, não-oportunidades, compatíveis, fora do perfil, sem aprovação automática, vagas sem link e fila de candidaturas.
 - O resultado deve estar persistido em SQLite antes de chamar `trash_message`.
-- `trash_status` registra `pending` ou `trashed`. Falha na API do Gmail mantém o registro como pendente e o próximo ciclo tenta novamente.
+- `trash_status` só pode virar `trashed` depois que a API/consulta do Gmail confirmar a etiqueta real `TRASH`; sucesso presumido ou resposta local nunca basta.
+- A migração não pode presumir que mensagens antigas foram movidas. Registros históricos sem confirmação ficam pendentes até a reconciliação com o Gmail.
+- `python scripts/process_inbox.py --repair-processed-email-trash` confere todas as mensagens persistidas, move para a Lixeira as que ainda não têm a etiqueta `TRASH`, e mantém falhas pendentes. Não usa Gemini, não reanalisa e não abre candidaturas.
+- `python scripts/process_inbox.py --show-summary` distingue e-mails confirmados na Lixeira e pendentes.
+- `python scripts/process_inbox.py --show-opportunities` lista vagas distintas com decisão, senioridade, pontuação, confiança, motivos e link, permitindo auditar os casos em revisão.
 - A trilha de filtro local também precisa mover a mensagem para a Lixeira depois da persistência; nunca descartar antes de salvar.
 
 ### Reclassificação do banco já existente
