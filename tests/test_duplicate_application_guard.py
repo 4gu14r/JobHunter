@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.database.repository import JobHunterRepository
+from app.browser.stagehand_inspector import StagehandStartupError
 from scripts.process_inbox import process_pending_applications
 
 
@@ -234,6 +235,101 @@ class DuplicateApplicationExecutionGuardTests(unittest.TestCase):
             }
         self.assertEqual(states["captcha-a"], "needs_intervention")
         self.assertEqual(states["captcha-b"], "pending")
+
+    def test_chromium_startup_failure_pauses_remaining_queue(self):
+        applications = [
+            {
+                "company": "Empresa A",
+                "position": "Analista Júnior",
+                "application_url": "https://jobs.example.com/startup-a",
+                "fit_assessment": {"decision": "apply", "seniority": "junior"},
+            },
+            {
+                "company": "Empresa B",
+                "position": "Desenvolvedor Pleno",
+                "application_url": "https://jobs.example.com/startup-b",
+                "fit_assessment": {"decision": "apply", "seniority": "pleno"},
+            },
+        ]
+        with self.repository._connect() as connection:
+            for index, result in enumerate(applications):
+                connection.execute(
+                    """
+                    INSERT INTO application_queue (
+                        message_id, application_url, company, position, result_json, status, attempts
+                    ) VALUES (?, ?, ?, ?, ?, 'pending', 0)
+                    """,
+                    (
+                        f"startup-{index}",
+                        result["application_url"],
+                        result["company"],
+                        result["position"],
+                        json.dumps(result),
+                    ),
+                )
+
+        with patch("app.browser.browser_use_agent.BrowserUseAgent") as agent_class:
+            agent = agent_class.return_value
+            agent.apply_to_vacancy.side_effect = StagehandStartupError(
+                "Perfil Chromium ocupado por outro processo."
+            )
+            process_pending_applications(self.repository, limit=2)
+
+        agent.apply_to_vacancy.assert_called_once()
+        with self.repository._connect() as connection:
+            states = {
+                row["message_id"]: row["status"]
+                for row in connection.execute(
+                    "SELECT message_id, status FROM application_queue"
+                )
+            }
+            report = connection.execute(
+                "SELECT report FROM application_queue WHERE message_id = 'startup-0'"
+            ).fetchone()["report"]
+        self.assertEqual(states["startup-0"], "failed")
+        self.assertEqual(states["startup-1"], "pending")
+        self.assertIn("BROWSER_STARTUP_FAILED: YES", report)
+
+    def test_only_pre_page_browser_startup_failures_are_requeued(self):
+        with self.repository._connect() as connection:
+            connection.executemany(
+                """
+                INSERT INTO application_queue (
+                    message_id, application_url, company, position, result_json,
+                    status, attempts, report
+                ) VALUES (?, ?, ?, ?, ?, 'failed', 1, ?)
+                """,
+                [
+                    (
+                        "pre-page-failure",
+                        "https://jobs.example.com/pre-page",
+                        "Empresa A",
+                        "Cargo A",
+                        json.dumps({"fit_assessment": {"decision": "apply"}}),
+                        "STATUS: failed\\nO executor anterior não retornou inventário de campos ou relatório de estado da página.",
+                    ),
+                    (
+                        "ambiguous-submit",
+                        "https://jobs.example.com/ambiguous",
+                        "Empresa B",
+                        "Cargo B",
+                        json.dumps({"fit_assessment": {"decision": "apply"}}),
+                        "STATUS: uncertain\\nO envio pode ter sido realizado, mas não há confirmação.",
+                    ),
+                ],
+            )
+
+        recovered = self.repository.requeue_browser_startup_failures()
+        self.assertEqual(recovered, 1)
+        with self.repository._connect() as connection:
+            states = {
+                row["message_id"]: row["status"]
+                for row in connection.execute(
+                    "SELECT message_id, status FROM application_queue"
+                )
+            }
+        self.assertEqual(states["pre-page-failure"], "pending")
+        self.assertEqual(states["ambiguous-submit"], "failed")
 
     def test_failed_prior_copy_blocks_automatic_duplicate_retry(self):
         url = "https://jobs.example.com/opening/42"
