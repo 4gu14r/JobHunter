@@ -32,7 +32,7 @@ Compare cargo, responsabilidades, requisitos obrigatórios e desejáveis com
 a experiência, formação, competências e áreas de interesse documentadas.
 
 POLÍTICA DE NÍVEL DEFINIDA PELO CANDIDATO:
-- Aceitar oportunidades trainee/estágio, JÚNIOR e PLENO (mid-level).
+- Aceitar somente oportunidades JÚNIOR e PLENO (mid-level). Estágio/trainee fica fora por enquanto.
 - O candidato se posiciona como desenvolvedor júnior, mas possui competências
   que podem corresponder a vagas pleno. Portanto, Júnior e Pleno são ambos válidos.
 - NÃO recomendar candidatura para vagas SÊNIOR/SENIOR, SR, Staff, Principal ou
