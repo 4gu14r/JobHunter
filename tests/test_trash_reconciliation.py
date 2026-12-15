@@ -161,7 +161,7 @@ class TrashReconciliationTests(unittest.TestCase):
                         "is_job_opportunity": True,
                         "company": "Empresa Exemplo",
                         "position": "Desenvolvedor Júnior",
-                        "application_url": "https://jobs.example.com/42?trackingId=one",
+                        "application_url": "https://www.linkedin.com/comm/jobs/view/4498601288/?trackingId=one&otpToken=secret-one&midSig=sig-one&eid=email-one",
                         "fit_assessment": {
                             "decision": "review",
                             "match_score": 60,
@@ -179,7 +179,7 @@ class TrashReconciliationTests(unittest.TestCase):
                         "is_job_opportunity": True,
                         "company": "Empresa Exemplo",
                         "position": "Desenvolvedor Júnior",
-                        "application_url": "https://jobs.example.com/42?trackingId=two",
+                        "application_url": "https://www.linkedin.com/comm/jobs/view/4498601288/?midToken=token-two&ssid=ssid-two&trackingId=two",
                         "fit_assessment": {
                             "decision": "review",
                             "match_score": 60,
@@ -202,8 +202,8 @@ class TrashReconciliationTests(unittest.TestCase):
                 )
 
             self.assertEqual(
-                canonicalize_application_url("https://jobs.example.com/42?trackingId=one"),
-                canonicalize_application_url("https://jobs.example.com/42?trackingId=two"),
+                canonicalize_application_url("https://www.linkedin.com/comm/jobs/view/4498601288/?trackingId=one&otpToken=secret-one&midSig=sig-one&eid=email-one"),
+                canonicalize_application_url("https://www.linkedin.com/comm/jobs/view/4498601288/?midToken=token-two&ssid=ssid-two&trackingId=two"),
             )
             opportunities = repository.list_opportunities()
 
@@ -213,6 +213,9 @@ class TrashReconciliationTests(unittest.TestCase):
                 msg=f"O relatório não agrupou alertas da mesma URL: {opportunities!r}",
             )
             self.assertEqual(opportunities[0]["email_count"], 2)
+            self.assertEqual(opportunities[0]["application_url"], "https://www.linkedin.com/comm/jobs/view/4498601288")
+            self.assertNotIn("otpToken", opportunities[0]["application_url"])
+            self.assertEqual(repository.triage_stats()["opportunities_identified"], 1)
             self.assertEqual(opportunities[0]["decision"], "review")
             self.assertIn(
                 "Pontuação abaixo do limite automático.",
