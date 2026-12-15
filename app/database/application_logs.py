@@ -38,14 +38,50 @@ def sanitize_log_text(value: Any, limit: int = 2000) -> str:
     return text.strip()[:limit]
 
 
-def _portal_host(application_url: str | None) -> str | None:
-    if not application_url:
-        return None
-    try:
-        host = urlsplit(application_url).hostname
-    except ValueError:
-        return None
-    return host.lower().rstrip(".") if host else None
+def _portal_host(
+    application_url: str | None,
+    report: str = "",
+) -> str | None:
+    source_host = None
+    if application_url:
+        try:
+            source_host = urlsplit(application_url).hostname
+        except ValueError:
+            source_host = None
+
+    portal_line = next(
+        (
+            line.split(":", 1)[1].strip().strip("`'\".,;)>]")
+            for line in (report or "").splitlines()
+            if line.strip().casefold().startswith("portal:")
+        ),
+        "",
+    )
+    if portal_line:
+        candidate = portal_line if "://" in portal_line else f"https://{portal_line}"
+        try:
+            host = urlsplit(candidate).hostname
+        except ValueError:
+            host = None
+        if host:
+            return host.lower().rstrip(".")
+
+    ignored_hosts = {
+        "linkedin.com", "www.linkedin.com", "gmail.com",
+        "google.com", "googleapis.com", "example.com",
+    }
+    for match in re.finditer(
+        r"(?i)\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\b",
+        report or "",
+    ):
+        host = match.group(0).lower().rstrip(".")
+        if host in ignored_hosts:
+            continue
+        if source_host and host == source_host.lower().rstrip("."):
+            continue
+        return host
+
+    return source_host.lower().rstrip(".") if source_host else None
 
 
 def diagnose_application_result(
@@ -297,6 +333,8 @@ def insert_application_log(
     error_message: str | None = None,
     evidence: str | None = None,
     suggested_action: str | None = None,
+    portal_host: str | None = None,
+    report: str = "",
 ) -> None:
     connection.execute("""
         INSERT INTO application_logs (
@@ -308,7 +346,7 @@ def insert_application_log(
         sanitize_log_text(message_id, 200),
         sanitize_log_text(company, 200),
         sanitize_log_text(position, 300),
-        _portal_host(application_url),
+        sanitize_log_text(portal_host or _portal_host(application_url, report), 255),
         attempt,
         sanitize_log_text(event_type, 80),
         sanitize_log_text(stage, 100),
