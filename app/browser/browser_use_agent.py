@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from browser_use import Agent, Browser
 from app.ai.gemini_rate_limiter import create_rate_limited_google_model
 from app.applications.browser_tools import create_application_tools
+from app.applications.universal_ats_adapter import build_universal_ats_guidance
 from app.profile.profile_store import load_profile
 from app.profile.resume_selector import select_resume
 
@@ -196,12 +197,20 @@ Responda em português e não invente informações.
             "application_deadline": vacancy.get("application_deadline"),
         }
 
+        ats_guidance = build_universal_ats_guidance(
+            original_url=safe_url,
+            vacancy=application_data,
+        )
+
         task = f"""
 Você é o agente autônomo de candidaturas do JobHunter. Sua tarefa é concluir UMA
 candidatura real, começando pelo link original recebido por e-mail.
 
 LINK ORIGINAL:
 {safe_url}
+
+ORIENTAÇÕES DO ADAPTADOR ATS:
+{ats_guidance}
 
 OPORTUNIDADE IDENTIFICADA:
 {json.dumps(application_data, ensure_ascii=False, indent=2)}
