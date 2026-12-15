@@ -387,7 +387,7 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
         process_pending_applications(repository, limit=application_limit)
     else:
         logging.info(
-            "Candidaturas aprovadas ficam registradas como pending; as etapas 6/7 ainda não estão habilitadas.",
+            "Candidaturas aprovadas ficam registradas como pending; etapas 6/7 ainda desativadas: %s",
             repository.application_stats(),
         )
 
