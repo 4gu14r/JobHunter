@@ -17,7 +17,14 @@ load_dotenv(PROJECT_ROOT / ".env")
 
 from app.email.gmail import GmailConnector
 from app.ai.vacancy_analyzer import VacancyAnalyzer
-from app.ai.local_filter import classify_email
+from app.ai.gemini import GeminiTemporaryError
+from app.ai.local_filter import (
+    classify_email,
+    classify_professional_notification,
+    detect_specific_job_alert,
+)
+from app.applications.profile_matcher import normalize_fit_assessment
+from app.email.links import choose_application_url
 from app.database.repository import JobHunterRepository
 from app.profile.profile_store import load_profile
 
@@ -73,7 +80,63 @@ def local_filter_result(reason):
         "application_deadline": None,
         "summary": f"Descartado pelo filtro local: {reason}.",
         "missing_information": [],
+        "email_category": "unrelated",
     }
+
+
+def professional_notification_result(reason: str) -> dict:
+    return {
+        "is_job_opportunity": False,
+        "confidence": 100,
+        "company": None,
+        "position": None,
+        "location": None,
+        "salary": None,
+        "employment_type": None,
+        "requirements": [],
+        "benefits": [],
+        "application_url": None,
+        "application_deadline": None,
+        "summary": reason,
+        "missing_information": [],
+        "email_category": "professional_notification",
+    }
+
+
+def apply_specific_job_alert_hint(
+    result: dict,
+    subject: str,
+    message: dict,
+    candidate_profile: dict | None,
+) -> dict:
+    """Prevent a specific single-role alert from being lost as a generic newsletter."""
+    hint = detect_specific_job_alert(subject, message.get("sender", ""))
+    if not hint:
+        return result
+
+    was_job = result.get("is_job_opportunity") is True
+    result["is_job_opportunity"] = True
+    result["email_category"] = "job_opportunity"
+    result["company"] = result.get("company") or hint["company"]
+    result["position"] = result.get("position") or hint["position"]
+    result["application_url"] = choose_application_url(
+        result.get("application_url"),
+        message.get("links"),
+        message.get("body", ""),
+    )
+    if not was_job:
+        result["confidence"] = max(85, int(result.get("confidence") or 0))
+        result["summary"] = (
+            "Alerta de vaga individual reconhecido pelo assunto, apesar de o modelo "
+            "ter interpretado a mensagem como newsletter. "
+            + str(result.get("summary") or "")
+        ).strip()
+        result["fit_assessment"] = normalize_fit_assessment(
+            result,
+            candidate_profile,
+            {},
+        )
+    return result
 
 
 def _verify_gmail_trash_label(gmail, message_id: str, response=None) -> bool:
@@ -84,8 +147,8 @@ def _verify_gmail_trash_label(gmail, message_id: str, response=None) -> bool:
 
 
 def move_processed_email_to_trash(gmail, repository, message_id: str) -> bool:
-    """Move only persisted vacancy alerts; unrelated messages remain in Gmail."""
-    if not repository.is_job_opportunity(message_id):
+    """Move persisted vacancies and explicitly classified professional notices to Trash."""
+    if not repository.is_email_trash_eligible(message_id):
         repository.mark_email_trash_not_required(message_id)
         return False
 
@@ -111,13 +174,13 @@ def retry_pending_email_trash(gmail, repository) -> None:
 
 
 def repair_processed_email_trash(gmail, repository) -> dict[str, int]:
-    """Trash only vacancy alerts and restore unrelated emails moved by older code."""
-    job_rows = repository.processed_emails_for_trash_audit()
+    """Trash vacancies/professional notices and restore unrelated old messages."""
+    eligible_rows = repository.processed_emails_for_trash_audit()
     non_job_rows = repository.processed_non_opportunities_for_restore()
     totals = {
-        "jobs_already_in_trash": 0,
-        "jobs_moved_to_trash": 0,
-        "jobs_failed": 0,
+        "eligible_already_in_trash": 0,
+        "eligible_moved_to_trash": 0,
+        "eligible_failed": 0,
         "non_jobs_restored_to_inbox": 0,
         "non_jobs_already_safe": 0,
         "non_jobs_restore_failed": 0,
@@ -146,13 +209,13 @@ def repair_processed_email_trash(gmail, repository) -> dict[str, int]:
                 str(error)[:300],
             )
 
-    for row in job_rows:
+    for row in eligible_rows:
         message_id = row["message_id"]
         try:
             labels = set(gmail.get_message_labels(message_id))
             if "TRASH" in labels:
                 repository.mark_email_trashed(message_id)
-                totals["jobs_already_in_trash"] += 1
+                totals["eligible_already_in_trash"] += 1
                 continue
 
             response = gmail.trash_message(message_id)
@@ -160,10 +223,10 @@ def repair_processed_email_trash(gmail, repository) -> dict[str, int]:
                 raise RuntimeError("Gmail não confirmou a etiqueta TRASH após mover a mensagem.")
 
             repository.mark_email_trashed(message_id)
-            totals["jobs_moved_to_trash"] += 1
+            totals["eligible_moved_to_trash"] += 1
         except Exception as error:
             repository.mark_email_trash_pending(message_id)
-            totals["jobs_failed"] += 1
+            totals["eligible_failed"] += 1
             logging.error(
                 "Não foi possível confirmar a Lixeira para uma mensagem processada (%s): %s",
                 type(error).__name__,
@@ -171,13 +234,13 @@ def repair_processed_email_trash(gmail, repository) -> dict[str, int]:
             )
 
     print("\n=== RECONCILIAÇÃO SELETIVA DO GMAIL ===")
-    print(f"Vagas que já estavam na Lixeira: {totals['jobs_already_in_trash']}")
-    print(f"Vagas movidas e confirmadas na Lixeira: {totals['jobs_moved_to_trash']}")
-    print(f"Falhas ao mover vagas (continuam pendentes): {totals['jobs_failed']}")
+    print(f"Vagas/notificações profissionais já na Lixeira: {totals['eligible_already_in_trash']}")
+    print(f"Vagas/notificações profissionais movidas à Lixeira: {totals['eligible_moved_to_trash']}")
+    print(f"Falhas ao mover mensagens profissionais (continuam pendentes): {totals['eligible_failed']}")
     print(f"E-mails sem vaga restaurados à Caixa de Entrada: {totals['non_jobs_restored_to_inbox']}")
     print(f"E-mails sem vaga que já estavam fora da Lixeira: {totals['non_jobs_already_safe']}")
     print(f"Falhas ao restaurar e-mails sem vaga: {totals['non_jobs_restore_failed']}")
-    print(f"Vagas conferidas: {len(job_rows)} | e-mails sem vaga verificados: {len(non_job_rows)}")
+    print(f"Mensagens profissionais conferidas: {len(eligible_rows)} | mensagens sem vaga restauráveis verificadas: {len(non_job_rows)}")
     return totals
 
 
@@ -188,7 +251,7 @@ def log_triage_summary(repository) -> None:
         "Resumo acumulado da triagem: e-mails analisados=%s | e-mails com vaga=%s | "
         "oportunidades distintas=%s | não são vagas=%s | compatíveis (Estágio/Trainee/Júnior/Pleno e perfil)=%s | "
         "fora do perfil/nível=%s | sem aprovação automática=%s | "
-        "histórico sem avaliação=%s | vagas sem link=%s | e-mails aguardando Lixeira=%s",
+        "histórico sem avaliação=%s | vagas sem link=%s | notificações profissionais=%s | e-mails aguardando Lixeira=%s",
         stats["emails_analyzed"],
         stats["opportunity_alerts"],
         stats["opportunities_identified"],
@@ -198,6 +261,7 @@ def log_triage_summary(repository) -> None:
         stats["fit_review"],
         stats["fit_unassessed"],
         stats["opportunities_without_link"],
+        stats["professional_notifications"],
         stats["emails_pending_trash"],
     )
     logging.info(
@@ -215,13 +279,14 @@ def print_triage_summary(repository) -> None:
     print(f"E-mails que continham oportunidade: {stats['opportunity_alerts']}")
     print(f"Oportunidades distintas identificadas: {stats['opportunities_identified']}")
     print(f"E-mails que não são oportunidades: {stats['non_opportunities']}")
+    print(f"Notificações profissionais descartáveis: {stats['professional_notifications']}")
     print(f"Compatíveis com o perfil (Estágio/Trainee/Júnior/Pleno): {stats['fit_apply']}")
     print(f"Fora do perfil ou acima do nível permitido: {stats['fit_skip']}")
     print(f"Sem aprovação automática (não vão para candidatura): {stats['fit_review']}")
     print(f"Oportunidades antigas ainda sem avaliação: {stats['fit_unassessed']}")
     print(f"Oportunidades sem link de candidatura: {stats['opportunities_without_link']}")
     print(f"E-mails confirmados na Lixeira do Gmail: {stats['emails_trashed_confirmed']}")
-    print(f"E-mails aguardando nova tentativa de ida à Lixeira (somente vagas): {stats['emails_pending_trash']}")
+    print(f"Mensagens profissionais aguardando ida à Lixeira: {stats['emails_pending_trash']}")
     print(f"E-mails sem vaga aguardando restauração à Caixa de Entrada: {stats['emails_non_opportunities_awaiting_restore']}")
     print(f"Candidaturas com registro confirmado nesta fila: {stats['applications_confirmed']}")
     print(f"Fila de candidaturas (etapa 6 ainda não executada): {stats['applications']}")
@@ -364,32 +429,48 @@ def process_pending_applications(repository, limit: int = 1) -> None:
     )
 
 
-def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled=False, application_limit=1, candidate_profile=None):
+def process_cycle(
+    gmail,
+    analyzer,
+    repository,
+    query,
+    max_results,
+    apply_enabled=False,
+    application_limit=1,
+    candidate_profile=None,
+    enqueue_new_messages=True,
+    retry_existing_trash=True,
+    pending_message_ids=None,
+):
     recovered = repository.recover_interrupted()
 
     if recovered:
         logging.warning("Mensagens recuperadas: %s", recovered)
 
-    # Retry messages whose analysis was saved but Gmail trash failed in an earlier cycle.
-    retry_pending_email_trash(gmail, repository)
+    if retry_existing_trash:
+        # Retry only previously persisted, explicitly eligible messages.
+        retry_pending_email_trash(gmail, repository)
 
-    messages = gmail.list_recent_messages(
-        query=query,
-        max_results=max_results,
-    )
-
-    added = repository.enqueue(messages)
-
-    logging.info(
-        "Encontradas: %s | Adicionadas à fila: %s",
-        len(messages),
-        added,
-    )
+    if enqueue_new_messages:
+        messages = gmail.list_recent_messages(
+            query=query,
+            max_results=max_results,
+        )
+        added = repository.enqueue(messages)
+        logging.info(
+            "Encontradas: %s | Adicionadas à fila: %s",
+            len(messages),
+            added,
+        )
+    else:
+        logging.info(
+            "Modo de recuperação direcionada: não consultará nem enfileirará outros e-mails do Gmail."
+        )
 
     last_request = 0.0
 
     while True:
-        item = repository.next_pending()
+        item = repository.next_pending(message_ids=pending_message_ids)
 
         if item is None:
             break
@@ -426,6 +507,20 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
                 )
                 continue
 
+            notification_reason = classify_professional_notification(
+                subject=message["subject"],
+                sender=message["sender"],
+            )
+            if notification_reason:
+                result = professional_notification_result(notification_reason)
+                repository.complete(message, result)
+                move_processed_email_to_trash(gmail, repository, message_id)
+                logging.info(
+                    "Notificação profissional classificada separadamente e removida da Caixa de Entrada: %s",
+                    subject,
+                )
+                continue
+
             filter_reason = classify_email(
                 subject=message["subject"],
                 sender=message["sender"],
@@ -454,11 +549,15 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
                 body=message["body"],
                 candidate_profile=candidate_profile,
             )
+            result = apply_specific_job_alert_hint(
+                result,
+                message["subject"],
+                message,
+                candidate_profile,
+            )
 
             repository.complete(message, result)
-            # Only actual vacancy alerts are eligible for Gmail trash.
-            # Non-opportunities (including promotions/newsletters) stay in the Inbox.
-            if result.get("is_job_opportunity") is True:
+            if repository.is_email_trash_eligible(message_id):
                 move_processed_email_to_trash(gmail, repository, message_id)
 
             if result.get("is_job_opportunity") is True:
@@ -472,6 +571,18 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
 
         except Exception as error:
             logging.exception("Falha ao processar: %s", subject)
+
+            if isinstance(error, GeminiTemporaryError):
+                repository.mark_failed(
+                    message_id,
+                    str(error),
+                    retry=False,
+                )
+                logging.error(
+                    "Gemini indisponível após o limitador compartilhado esgotar as retentativas. "
+                    "O e-mail ficará isolado como falha temporária para recuperação direcionada."
+                )
+                continue
 
             if attempt >= MAX_ATTEMPTS:
                 repository.mark_failed(
@@ -515,6 +626,69 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
         )
 
 
+def repair_professional_email_triage(gmail, analyzer, repository, candidate_profile) -> dict[str, int]:
+    """Repair only known professional messages; never re-ingest the whole mailbox."""
+    reanalysis_ids: list[str] = []
+    notification_ids: list[str] = []
+    false_negative_candidates = repository.processed_non_opportunity_emails_for_triage()
+
+    for row in false_negative_candidates:
+        notification_reason = classify_professional_notification(
+            row["subject"], row.get("sender", "")
+        )
+        if notification_reason:
+            if repository.mark_professional_notification(
+                row["message_id"], notification_reason
+            ):
+                notification_ids.append(row["message_id"])
+            continue
+
+        if detect_specific_job_alert(row["subject"], row.get("sender", "")):
+            if repository.requeue_processed_email_for_reanalysis(row["message_id"]):
+                reanalysis_ids.append(row["message_id"])
+
+    transient_candidates = repository.transient_failed_emails()
+    transient_requeued = []
+    for row in transient_candidates:
+        # Retry only failures whose subject independently identifies a specific job.
+        if not detect_specific_job_alert(row["subject"], row.get("sender", "")):
+            continue
+        if repository.requeue_transient_failed_email(row["message_id"]):
+            transient_requeued.append(row["message_id"])
+
+    notification_moved = 0
+    for message_id in notification_ids:
+        if move_processed_email_to_trash(gmail, repository, message_id):
+            notification_moved += 1
+
+    selected_ids = list(dict.fromkeys(reanalysis_ids + transient_requeued))
+    if selected_ids:
+        process_cycle(
+            gmail,
+            analyzer,
+            repository,
+            query="",
+            max_results=1,
+            candidate_profile=candidate_profile,
+            enqueue_new_messages=False,
+            retry_existing_trash=False,
+            pending_message_ids=selected_ids,
+        )
+
+    results = {
+        "false_negative_job_alerts_requeued": len(reanalysis_ids),
+        "transient_job_failures_requeued": len(transient_requeued),
+        "professional_notifications_reclassified": len(notification_ids),
+        "professional_notifications_moved_to_trash": notification_moved,
+        "selected_job_messages_processed": len(selected_ids),
+    }
+    print("\n=== RECUPERAÇÃO DIRECIONADA DE MENSAGENS PROFISSIONAIS ===")
+    for key, value in results.items():
+        print(f"{key}: {value}")
+    print_triage_summary(repository)
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Agente de processamento do JobHunter."
@@ -543,7 +717,12 @@ def main():
     parser.add_argument(
         "--repair-processed-email-trash",
         action="store_true",
-        help="Move somente alertas de vagas para a Lixeira e restaura mensagens sem vaga movidas pelo comportamento antigo.",
+        help="Move somente vagas/notificações profissionais para a Lixeira e restaura mensagens sem vaga movidas pelo comportamento antigo.",
+    )
+    parser.add_argument(
+        "--repair-professional-email-triage",
+        action="store_true",
+        help="Reclassifica somente alertas específicos de vaga já descartados, falhas 429/503 de assuntos de vaga e notificações profissionais claras.",
     )
     parser.add_argument(
         "--show-summary",
@@ -651,6 +830,20 @@ def main():
         gmail.connect()
         repair_processed_email_trash(gmail, repository)
         print_triage_summary(repository)
+        return
+
+    if args.repair_professional_email_triage:
+        if os.getenv("JOBHUNTER_ALLOW_GEMINI", "").lower() != "true":
+            parser.error("Configure JOBHUNTER_ALLOW_GEMINI=true no arquivo .env.")
+        configure_logging()
+        repository = JobHunterRepository()
+        gmail = GmailConnector()
+        gmail.connect()
+        analyzer = VacancyAnalyzer()
+        candidate_profile = load_profile()
+        repair_professional_email_triage(
+            gmail, analyzer, repository, candidate_profile
+        )
         return
 
     if os.getenv("JOBHUNTER_ALLOW_GEMINI", "").lower() != "true":
