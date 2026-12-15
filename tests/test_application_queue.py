@@ -170,6 +170,115 @@ class ApplicationQueueTests(unittest.TestCase):
         self.assertIsNone(self.repository.next_pending_application())
         self.assertEqual(self.repository.application_stats(), {"needs_review": 1})
 
+    def test_application_log_records_start_and_otp_intervention(self):
+        message = {
+            "id": "email-log-otp",
+            "subject": "Vaga com verificação",
+            "sender": "jobs@example.com",
+            "date": "today",
+        }
+        self.repository.enqueue([message])
+        self.repository.mark_processing(message["id"])
+        self.repository.complete(message, {
+            "is_job_opportunity": True,
+            "company": "Empresa Exemplo",
+            "position": "Analista",
+            "application_url": "https://jobs.example.com/apply/123",
+        })
+
+        self.assertTrue(self.repository.mark_application_processing(message["id"]))
+        self.repository.finish_application(
+            message["id"],
+            "needs_intervention",
+            report=(
+                "STATUS: needs_intervention\\n"
+                "Portal: https://jobs.example.com\\n"
+                "Pendências: O portal exige código de verificação enviado por e-mail."
+            ),
+        )
+
+        events = self.repository.list_application_logs(
+            message_id=message["id"],
+            limit=10,
+        )
+        self.assertIn("attempt_started", [event["event_type"] for event in events])
+        final_event = events[0]
+        self.assertEqual(final_event["reason_code"], "otp_required")
+        self.assertEqual(final_event["stage"], "authentication")
+        self.assertIn("não ler OTP automaticamente", final_event["suggested_action"].lower())
+
+        insights = self.repository.application_failure_insights()
+        self.assertEqual(insights[0]["reason_code"], "otp_required")
+        self.assertEqual(insights[0]["occurrences"], 1)
+
+    def test_application_log_redacts_secrets_and_email_addresses(self):
+        message = {
+            "id": "email-log-redaction",
+            "subject": "Vaga",
+            "sender": "jobs@example.com",
+            "date": "today",
+        }
+        self.repository.enqueue([message])
+        self.repository.mark_processing(message["id"])
+        self.repository.complete(message, {
+            "is_job_opportunity": True,
+            "company": "Empresa Exemplo",
+            "position": "Analista",
+            "application_url": "https://jobs.example.com/apply/124",
+        })
+        self.assertTrue(self.repository.mark_application_processing(message["id"]))
+
+        self.repository.finish_application(
+            message["id"],
+            "failed",
+            report=(
+                "STATUS: failed\\n"
+                "Pendências: token: TOP_SECRET_VALUE; contato joao@example.com."
+            ),
+        )
+
+        event = self.repository.list_application_logs(
+            message_id=message["id"],
+            limit=1,
+        )[0]
+        stored = " ".join(str(event.get(key) or "") for key in (
+            "reason", "error_message", "evidence", "suggested_action"
+        ))
+        self.assertNotIn("TOP_SECRET_VALUE", stored)
+        self.assertNotIn("joao@example.com", stored)
+        self.assertIn("[REDACTED]", stored)
+        self.assertIn("[EMAIL REDACTED]", stored)
+
+    def test_successful_application_is_logged_separately_from_selection_completion(self):
+        message = {
+            "id": "email-log-success",
+            "subject": "Vaga",
+            "sender": "jobs@example.com",
+            "date": "today",
+        }
+        self.repository.enqueue([message])
+        self.repository.mark_processing(message["id"])
+        self.repository.complete(message, {
+            "is_job_opportunity": True,
+            "company": "Empresa Exemplo",
+            "position": "Analista",
+            "application_url": "https://jobs.example.com/apply/125",
+        })
+        self.assertTrue(self.repository.mark_application_processing(message["id"]))
+        self.repository.finish_application(
+            message["id"],
+            "registered_in_progress",
+            report="STATUS: registered_in_progress\\nPortal: https://jobs.example.com",
+        )
+
+        event = self.repository.list_application_logs(
+            message_id=message["id"],
+            limit=1,
+        )[0]
+        self.assertEqual(event["event_type"], "success")
+        self.assertEqual(event["reason_code"], "registered_in_progress")
+        self.assertIn("Não reenviar", event["suggested_action"])
+
     def test_non_job_email_does_not_create_application(self):
         message = {"id": "email-4", "subject": "Marketing", "sender": "x", "date": "today"}
         self.repository.enqueue([message])
