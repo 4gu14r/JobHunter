@@ -441,8 +441,13 @@ def process_cycle(
     enqueue_new_messages=True,
     retry_existing_trash=True,
     pending_message_ids=None,
+    recover_interrupted_messages=True,
 ):
-    recovered = repository.recover_interrupted()
+    recovered = (
+        repository.recover_interrupted()
+        if recover_interrupted_messages
+        else 0
+    )
 
     if recovered:
         logging.warning("Mensagens recuperadas: %s", recovered)
@@ -673,6 +678,7 @@ def repair_professional_email_triage(gmail, analyzer, repository, candidate_prof
             enqueue_new_messages=False,
             retry_existing_trash=False,
             pending_message_ids=selected_ids,
+            recover_interrupted_messages=False,
         )
 
     results = {
