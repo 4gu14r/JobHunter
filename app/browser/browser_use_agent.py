@@ -165,6 +165,7 @@ Responda em português e não invente informações.
     ) -> dict[str, str]:
         """Executa candidatura com cadastro/login autônomos e pausa humana para CAPTCHA."""
         import sys
+import time
 
         safe_url = validate_application_url(url)
         profile = load_profile()
@@ -285,50 +286,112 @@ Responda em português e não invente informações.
             stage: str,
             max_steps: int,
             timeout: int,
+            thinker: ThinkingAgent,
+            original_url: str,
+            vacancy: dict,
+            failure_insights: list[dict] | None,
         ) -> str:
-            result = agent.run_sync(max_steps=max_steps, timeout=timeout)
-            report = str(result.final_result() or "").strip()
+            """Executa em ciclos curtos e pede novo plano após cada interação do browser."""
+            deadline = time.monotonic() + max(1, timeout)
+            report = ""
+            captcha_attempts = 0
 
-            for attempt in range(5):
+            for cycle in range(max(1, max_steps)):
+                remaining_timeout = int(deadline - time.monotonic())
+                if remaining_timeout <= 0:
+                    return (
+                        report
+                        + "\nSTATUS: uncertain\n"
+                        + "Tempo total da etapa esgotado antes de confirmar o resultado."
+                    ).strip()
+
+                # Browser Use 1.0.9: cada execução curta permite observar e replanejar
+                # antes de liberar a próxima unidade de interação.
+                result = agent.run_sync(max_steps=2, timeout=remaining_timeout)
+                report = str(result.final_result() or "").strip()
+
+                if not report:
+                    report = "O executor concluiu um ciclo sem relatório textual verificável."
+
                 captcha = re.search(
-                    r"(?im)^CAPTCHA_DETECTED\s*:\s*(YES|SIM|TRUE)\s*$",
+                    r"(?im)^CAPTCHA_DETECTED\\s*:\\s*(YES|SIM|TRUE)\\s*$",
                     report,
                 )
+                if captcha:
+                    captcha_attempts += 1
+                    print("\\n" + "=" * 64)
+                    print("JOBHUNTER: CAPTCHA / VERIFICAÇÃO HUMANA DETECTADA")
+                    print("=" * 64)
+                    print("O navegador permanecerá aberto na página atual.")
+                    print("Resolva o desafio manualmente na janela do Chromium.")
 
-                if not captcha:
-                    break
+                    if not sys.stdin.isatty() or captcha_attempts > 5:
+                        return (
+                            report
+                            + "\\nSTATUS: needs_intervention\\n"
+                            + "A etapa foi pausada para verificação humana."
+                        )
 
-                print("\n" + "=" * 64)
-                print("JOBHUNTER: CAPTCHA / VERIFICAÇÃO HUMANA DETECTADA")
-                print("=" * 64)
-                print("O navegador permanecerá aberto na página atual.")
-                print("Resolva o desafio manualmente na janela do Chromium.")
-
-                if not sys.stdin.isatty():
-                    report += (
-                        "\nSTATUS: needs_intervention\n"
-                        "Não existe terminal interativo para aguardar o CAPTCHA."
+                    input(
+                        "\\nDepois de resolver o CAPTCHA, pressione ENTER "
+                        "para o agente continuar..."
                     )
-                    break
+                    agent.add_new_task(
+                        f"""
+O usuário resolveu manualmente o CAPTCHA/verificação humana na etapa "{stage}".
+Retome na página atual, sem voltar ao início e sem repetir ações anteriores.
+Execute no máximo UMA interação de navegador e depois relate o resultado.
+"""
+                    )
+                    continue
 
-                input(
-                    "\nDepois de resolver o CAPTCHA, pressione ENTER "
-                    "para o agente continuar..."
+                final_status = re.search(
+                    r"(?im)^STATUS\\s*:\\s*(submitted_confirmed|registered_in_progress|"
+                    r"needs_intervention|draft_saved|uncertain|failed)\\b",
+                    report,
                 )
+                if final_status:
+                    return report
+
+                plan = thinker.plan_next_step(
+                    original_url=original_url,
+                    vacancy=vacancy,
+                    stage="after_executor_step",
+                    observation=report,
+                    failure_insights=failure_insights,
+                )
+
+                if plan.action != "continue_same_application":
+                    status = "failed" if plan.action == "stop_closed" else "needs_intervention"
+                    return (
+                        report
+                        + f"\\nSTATUS: {status}\\n"
+                        + f"PENSADOR_ACTION: {plan.action}\\n"
+                        + plan.reason
+                        + (f"\\nEVIDÊNCIA: {plan.evidence}" if plan.evidence else "")
+                    ).strip()
+
+                if cycle + 1 >= max_steps:
+                    break
 
                 agent.add_new_task(
                     f"""
-O usuário acabou de resolver manualmente o CAPTCHA/verificação humana.
-Continue a etapa "{stage}" a partir da página e sessão atuais.
-Não volte ao início, não repita ações já concluídas e não faça um segundo envio.
-Continue a candidatura respeitando todas as regras anteriores.
+O PENSADOR reavaliou o resultado da interação anterior.
+Decisão: continuar exclusivamente a mesma candidatura.
+Próxima interação autorizada: {plan.next_step}
+
+Execute SOMENTE UMA interação de navegador nesta rodada.
+Não agrupe cliques ou preenchimentos. Depois da interação, pare e relate:
+URL atual, mudança observada, campo/botão afetado e resultado.
+Não envie a candidatura, não aceite declarações legais e não resolva CAPTCHA.
 """
                 )
 
-                result = agent.run_sync(max_steps=max_steps, timeout=timeout)
-                report = str(result.final_result() or "").strip()
-
-            return report
+            return (
+                report
+                + "\\nSTATUS: uncertain\\n"
+                + "Limite de ciclos atingido sem confirmação final do portal."
+            ).strip()
 
         try:
             thinker = ThinkingAgent()
@@ -414,6 +477,10 @@ Responda em português.
                 stage="descoberta do portal",
                 max_steps=int(os.getenv("JOBHUNTER_DISCOVERY_MAX_STEPS", "18")),
                 timeout=int(os.getenv("JOBHUNTER_DISCOVERY_TIMEOUT", "360")),
+                thinker=thinker,
+                original_url=safe_url,
+                vacancy=application_data,
+                failure_insights=failure_insights,
             )
 
             portal_origin = extract_origin(
@@ -672,6 +739,10 @@ e pendências. Responda em português.
                 stage="cadastro, autenticação e candidatura",
                 max_steps=max_steps,
                 timeout=timeout,
+                thinker=thinker,
+                original_url=safe_url,
+                vacancy=application_data,
+                failure_insights=failure_insights,
             )
 
             credential_action = re.search(
