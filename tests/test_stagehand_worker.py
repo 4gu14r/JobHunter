@@ -1,0 +1,55 @@
+import asyncio
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from scripts import stagehand_worker
+
+
+class FakeLocalBrowser:
+    def __init__(self):
+        self.options = None
+        self.browser = FakeBrowser()
+
+    async def launch(self, **options):
+        self.options = options
+        return self.browser
+
+
+class FakeBrowser:
+    cdp_url = "http://127.0.0.1:9222"
+
+    def __init__(self):
+        self.disconnected = False
+        self.closed = False
+
+    async def disconnect(self):
+        self.disconnected = True
+
+    async def close(self):
+        self.closed = True
+
+
+class StagehandWorkerLaunchTests(unittest.TestCase):
+    def test_local_browser_is_kept_alive_for_cdp_handoff(self):
+        local = FakeLocalBrowser()
+        fake_stagehand = types.ModuleType("stagehand")
+        fake_stagehand.local_browser = local
+
+        with tempfile.TemporaryDirectory() as profile:
+            with patch.dict(sys.modules, {"stagehand": fake_stagehand}):
+                asyncio.run(stagehand_worker.launch(Path(profile)))
+
+        self.assertIsNotNone(local.options)
+        self.assertTrue(local.options["keep_alive"])
+        self.assertTrue(local.options["preserve_user_data_dir"])
+        self.assertEqual(local.options["headless"], False)
+        self.assertTrue(local.browser.disconnected)
+        self.assertFalse(local.browser.closed)
+
+
+if __name__ == "__main__":
+    unittest.main()
