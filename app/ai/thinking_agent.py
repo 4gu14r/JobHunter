@@ -146,7 +146,7 @@ Formato:
                 raw = raw.removeprefix("```json").removeprefix("```")
                 raw = raw.removesuffix("```").strip()
             plan = ThinkingPlan.model_validate_json(raw)
-        except (ValueError, ValidationError, json.JSONDecodeError) as error:
+        except Exception as error:
             return self._fallback(
                 stage=stage,
                 original_url=original_url,

@@ -335,7 +335,7 @@ Continue a candidatura respeitando todas as regras anteriores.
                 return {
                     "status": "needs_intervention",
                     "report": (
-                        "STATUS: needs_intervention\\n"
+                        "STATUS: needs_intervention\n"
                         "O agente pensador não autorizou abrir a URL original. "
                         + initial_plan.reason
                     ),
@@ -349,6 +349,7 @@ PLANO ESTRUTURADO:
 {json.dumps(initial_plan.model_dump(), ensure_ascii=False, indent=2)}
 
 Você deve abrir exatamente a URL original indicada no plano.
+Siga no máximo {initial_plan.max_navigation_hops} redirecionamentos/navegações relacionados à mesma vaga.
 Não substitua por pesquisa genérica, outra vaga ou página inicial.
 
 VAGA:
@@ -456,7 +457,7 @@ Responda em português.
                 return {
                     "status": "failed",
                     "report": (
-                        "STATUS: failed\\n"
+                        "STATUS: failed\n"
                         "O agente pensador identificou evidência de vaga encerrada: "
                         + next_plan.evidence
                     ),
@@ -468,9 +469,9 @@ Responda em português.
                 return {
                     "status": "needs_intervention",
                     "report": (
-                        "STATUS: needs_intervention\\n"
+                        "STATUS: needs_intervention\n"
                         + next_plan.reason
-                        + ("\\nEvidência: " + next_plan.evidence if next_plan.evidence else "")
+                        + ("\nEvidência: " + next_plan.evidence if next_plan.evidence else "")
                     ),
                     "application_url": safe_url,
                     "resume_path": str(resume_path or ""),
@@ -480,7 +481,7 @@ Responda em português.
                 return {
                     "status": "needs_intervention",
                     "report": (
-                        "STATUS: needs_intervention\\n"
+                        "STATUS: needs_intervention\n"
                         "O plano não autorizou continuar na mesma candidatura."
                     ),
                     "application_url": safe_url,
