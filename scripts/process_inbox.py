@@ -224,6 +224,17 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
 
             repository.complete(message, result)
 
+            # A análise e o resultado já estão persistidos no SQLite. Só agora
+            # mover a mensagem para a Lixeira; falha no Gmail não desfaz a análise.
+            try:
+                gmail.trash_message(message_id)
+                logging.info("E-mail analisado movido para a Lixeira: %s", message_id)
+            except Exception:
+                logging.exception(
+                    "Análise salva, mas não foi possível mover o e-mail %s para a Lixeira.",
+                    message_id,
+                )
+
             if result.get("is_job_opportunity") is True:
                 logging.info(
                     "OPORTUNIDADE: %s | %s",

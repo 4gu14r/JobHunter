@@ -233,3 +233,31 @@ Os logs não devem armazenar senhas, códigos OTP, tokens, cookies, chaves de AP
 O histórico detalhado começa na primeira execução com esta versão. Tentativas anteriores não podem ser reconstruídas integralmente porque os eventos não eram persistidos; quando existir, o último relatório antigo continua disponível no registro atual da fila.
 
 O aprendizado nesta etapa é diagnóstico e cumulativo: identificar causas repetidas, relacioná-las ao portal/etapa e sugerir a próxima correção. Isso não autoriza o agente a alterar o próprio código, inventar soluções ou repetir automaticamente uma candidatura que falhou. Antes de nova tentativa, deve-se aplicar uma correção verificável e confirmar que a causa anterior foi resolvida. Estados `needs_intervention` e `needs_review` não são devolvidos automaticamente à fila pendente.
+
+
+## Limpeza automática de e-mails analisados — 15/12/2026
+
+Após o Gemini analisar uma mensagem e o resultado ser persistido no SQLite, o JobHunter pode movê-la para a Lixeira do Gmail. A exclusão nunca é permanente.
+
+- A mensagem só é movida depois de `repository.complete(...)` concluir a gravação.
+- Se a análise ou a gravação falhar, o e-mail permanece na caixa de entrada.
+- Se a chamada de Lixeira falhar, a análise permanece concluída no SQLite e o erro é registrado; a falha de limpeza não reverte nem reexecuta a análise.
+- Mensagens descartadas pelo filtro local antes da chamada ao Gemini não são movidas por esta regra.
+- O OAuth passa de `gmail.readonly` para `gmail.modify`; na próxima conexão será necessário consentir novamente. O token anterior não é apagado antes da nova autorização.
+- A Lixeira do Gmail permite recuperação durante o prazo normal do serviço. Não usar exclusão permanente.
+
+## Requisitos aprovados para a próxima evolução integrada
+
+Estes itens fazem parte do escopo desejado, mas não devem ser considerados implementados apenas por estarem documentados:
+
+1. Perfil público e nome de exibição: usar “João Vitor Aguiar” como nome preferencial. Manter dados legais completos apenas quando um campo exigir nome legal, sem expor o nome completo em logs, prompts ou páginas públicas desnecessariamente.
+2. Interpretação de nomes: mapear nome próprio composto e sobrenomes corretamente; não dividir automaticamente no primeiro espaço. Para o perfil informado, primeiro nome “João Vitor” e sobrenomes “Aguiar” (nome de exibição reduzido), sem inventar um sobrenome legal ausente.
+3. Agente pensador separado do executor: observar contexto, manter a URL original da vaga, planejar a próxima ação, reconhecer redirecionamentos e páginas intermediárias, verificar o objetivo da navegação e entregar ações concretas ao executor. Evitar buscas genéricas quando já existe URL de oportunidade.
+4. Empregare e demais ATS: permanecer na vaga identificada pelo link recebido; não desviar para pesquisa de vagas. Se perder a referência, interromper com diagnóstico em vez de iniciar uma busca aleatória.
+5. Vagas encerradas: verificar disponibilidade antes de preencher; registrar expiração/encerramento e impedir repetição automática até haver evidência de reabertura.
+6. Contas de portais: permitir uma lista local de endereços de e-mail autorizados para identificar qual conta do usuário pode estar associada ao portal. Usar apenas fluxos oficiais de login/recuperação. Não testar listas de senhas, não fazer força bruta e não armazenar senhas em arquivos de texto; usar o cofre local criptografado e exigir intervenção quando necessário.
+7. Diagnóstico e aprendizado: relacionar falhas por portal, etapa, seletor, agente e versão; consultar histórico antes de novas tentativas; aplicar regras seguras e recomendações verificáveis. Não autoalterar código nem repetir submissões ambíguas.
+8. Fluxo de candidatura: Gmail → link original → análise → navegação dinâmica → ATS → validação da vaga → formulário → verificação da confirmação → SQLite. Uma candidatura registrada, uma vaga encerrada, uma intervenção e uma falha técnica são estados distintos.
+9. Dados pessoais: preservar valores equivalentes, não reanexar currículo existente, preencher apenas campos necessários e não inventar dados.
+10. Gemini: respeitar a cota gratuita, controlar concorrência e chamadas, tratar 429 com espera indicada e não repetir requisições já concluídas.
+11. Testes: validar com mocks, snapshots e ambientes de teste; não enviar candidaturas reais ou duplicadas para testar.
