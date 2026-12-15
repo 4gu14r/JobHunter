@@ -100,11 +100,12 @@ def log_triage_summary(repository) -> None:
     stats = repository.triage_stats()
     applications = stats["applications"]
     logging.info(
-        "Resumo acumulado da triagem: e-mails analisados=%s | oportunidades=%s | "
-        "não são vagas=%s | compatíveis (Júnior/Pleno e perfil)=%s | "
+        "Resumo acumulado da triagem: e-mails analisados=%s | e-mails com vaga=%s | "
+        "oportunidades distintas=%s | não são vagas=%s | compatíveis (Júnior/Pleno e perfil)=%s | "
         "fora do perfil/nível=%s | sem aprovação automática=%s | "
         "histórico sem avaliação=%s | vagas sem link=%s | e-mails aguardando Lixeira=%s",
         stats["emails_analyzed"],
+        stats["opportunity_alerts"],
         stats["opportunities_identified"],
         stats["non_opportunities"],
         stats["fit_apply"],
@@ -121,7 +122,8 @@ def print_triage_summary(repository) -> None:
     stats = repository.triage_stats()
     print("\n=== RESUMO DA TRIAGEM — ACUMULADO NO SQLITE ===")
     print(f"E-mails analisados: {stats['emails_analyzed']}")
-    print(f"Oportunidades reais identificadas: {stats['opportunities_identified']}")
+    print(f"E-mails que continham oportunidade: {stats['opportunity_alerts']}")
+    print(f"Oportunidades distintas identificadas: {stats['opportunities_identified']}")
     print(f"E-mails que não são oportunidades: {stats['non_opportunities']}")
     print(f"Compatíveis com o perfil (Júnior/Pleno): {stats['fit_apply']}")
     print(f"Fora do perfil ou acima do nível permitido: {stats['fit_skip']}")
