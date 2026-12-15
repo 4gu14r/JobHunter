@@ -262,7 +262,16 @@ Responda em português e não invente informações.
 
         stagehand_inspector = StagehandInspector()
         cdp_url = stagehand_inspector.launch_browser(PROFILE_DIR)
-        browser = Browser(cdp_url=cdp_url, keep_alive=True)
+        if cdp_url:
+            browser = Browser(cdp_url=cdp_url, keep_alive=True)
+        else:
+            browser = Browser(
+                "chromium",
+                user_data_dir=str(PROFILE_DIR),
+                block_ip_addresses=True,
+                headless=False,
+                keep_alive=True,
+            )
 
         active_agent = None
 
