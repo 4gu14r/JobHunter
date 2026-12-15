@@ -128,7 +128,16 @@ class JobHunterRepository:
             if "trash_status" not in processed_columns:
                 connection.execute("""
                     ALTER TABLE processed_emails
-                    ADD COLUMN trash_status TEXT NOT NULL DEFAULT 'not_applicable'
+                    ADD COLUMN trash_status TEXT NOT NULL DEFAULT 'pending'
+                """)
+            else:
+                # Older analyzed rows may include locally filtered messages that
+                # were persisted but skipped before Gmail's trash call. Retry all
+                # old records; Gmail's trash operation is safe to repeat.
+                connection.execute("""
+                    UPDATE processed_emails
+                    SET trash_status = 'pending'
+                    WHERE trash_status = 'not_applicable'
                 """)
 
     def enqueue(self, messages: list[dict[str, Any]]) -> int:
