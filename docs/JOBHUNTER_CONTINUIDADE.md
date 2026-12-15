@@ -176,3 +176,52 @@ mas nunca uma etapa obrigatória para todas as vagas.
 
 Manter o desenvolvimento simples, focado na conclusão de uma candidatura
 real por vez, sem criar etapas artificiais ou arquitetura desnecessária.
+
+
+---
+
+## ATUALIZAÇÃO OFICIAL — 14/12/2026
+
+Esta atualização complementa e prevalece sobre descrições anteriores deste documento quando houver divergência com o estado atual publicado no GitHub.
+
+### Estado remoto confirmado
+
+- Repositório: `4gu14r/JobHunter`
+- Branch publicada: `main`
+- HEAD verificado nesta atualização: `1b07e165877101ca662d23dc8ea07aef9192b63c`
+- Commit mais recente verificado: `fix: atomizar claim da fila de emails`.
+- O projeto já conecta a entrada Gmail, análise da vaga, fila SQLite e execução do Browser Use, mas ainda não foi validado de ponta a ponta para todos os portais.
+- O link original do e-mail determina o destino. O LinkedIn é um destino possível, não uma etapa obrigatória.
+- A fila de candidaturas é separada da fila de e-mails; URLs são canonicalizadas; há proteção contra duplicidade, retomada segura e claim atômico para impedir processamento concorrente.
+- A candidatura Senior que aparece em “Candidatou-se / Em andamento” deve continuar tratada como registrada em andamento, sem reenviar.
+
+### Diferenças que precisam ser reconciliadas com o WSL
+
+Na versão publicada, `app/browser/browser_use_agent.py` ainda manda parar ao encontrar login/senha e não executa cadastro/login autônomo. A autorização do usuário é permitir o uso de credenciais próprias salvas para login, cadastro e recuperação de senha, parando em CAPTCHA, OTP/verificação humana, consentimento/declaração legal ou dado factual obrigatório desconhecido.
+
+Na versão publicada nesta revisão, `app/security/credential_vault.py` não existe. Se o arquivo ou implementação estiver no ambiente local como alteração não commitada/untracked, preservar e auditar; não recriar por cima.
+
+As ferramentas de navegador publicadas atualmente incluem comparação de campos, preservação de currículo e formatação de data. A identificação de formulários de busca/login/cadastro/candidatura, a classificação de vaga encerrada e a normalização de nome/localidade ainda precisam ser implementadas/testadas.
+
+### Plano acordado com prioridade de custo zero
+
+1. Auditar estado local/remoto e preservar modificações, arquivos untracked, credenciais, tokens, perfil, currículos, banco SQLite e sessão do navegador.
+2. Corrigir o cofre para solicitar a chave-mestra uma vez por execução, manter o segredo apenas em memória durante o processo e nunca registrar a chave ou senhas em texto puro.
+3. Normalizar localmente primeiro nome/sobrenome e localidades (por exemplo, `DF`, `Distrito Federal`, `Federal District`) com Python, sem gastar chamadas Gemini.
+4. Classificar a finalidade da página/formulário e detectar vagas encerradas antes de preencher.
+5. Permitir login/cadastro/recuperação usando credenciais autorizadas, com intervenção humana apenas para CAPTCHA, OTP, aceites legais/declarações e dados obrigatórios desconhecidos.
+6. Organizar o Browser Use no ciclo observar → classificar → planejar → executar → verificar, chamando Gemini somente quando a interpretação semântica for necessária.
+7. Testar EY e Empregare com páginas/fixtures ou navegação sem submissão; nunca reenviar a vaga G4F/Senior já registrada.
+
+### Restrição financeira permanente
+
+- Sem serviços pagos, cartão, hospedagem, Browser Use Cloud, proxy pago, Ollama ou modelo local pesado.
+- Usar navegador, SQLite e automação local no WSL.
+- Gemini somente dentro da cota gratuita efetivamente disponível.
+- Não configurar faturamento nem fallback pago. Ao atingir cota, pausar preservando a fila em vez de trocar para API paga.
+- A ausência de cobrança também depende de o projeto Google da chave não ter faturamento vinculado; o código não consegue substituir essa configuração da conta.
+- Evitar dependências novas; aproveitar as já instaladas.
+
+### Próximo passo obrigatório
+
+Antes de editar código no WSL, verificar `git status`, `git log`, diferenças locais e remotas. Não executar `git pull` às cegas, não fazer reset/clean e não descartar alterações. A primeira implementação será o desbloqueio único do cofre por execução, com testes locais.
