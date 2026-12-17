@@ -70,6 +70,7 @@ def validate_application_url(url: str) -> str:
 class BrowserUseAgent:
     def __init__(self) -> None:
         load_dotenv(PROJECT_ROOT / ".env")
+        self._vault: CredentialVault | None = None
 
         api_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
         if not api_key:
@@ -79,6 +80,11 @@ class BrowserUseAgent:
         self.model = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
 
         PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+
+    def _get_vault(self) -> CredentialVault:
+        if self._vault is None:
+            self._vault = CredentialVault.unlock_from_terminal()
+        return self._vault
 
     def inspect_application_page(
         self,
@@ -260,7 +266,7 @@ Responda em português e não invente informações.
             if isinstance(value, str) and value.strip()
         }
 
-        vault = CredentialVault.unlock_from_terminal()
+        vault = self._get_vault()
 
         parsed_start = urlsplit(safe_url)
         start_origin = f"{parsed_start.scheme}://{parsed_start.netloc}"

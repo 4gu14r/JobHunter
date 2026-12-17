@@ -4,10 +4,25 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
+from app.browser.browser_use_agent import BrowserUseAgent
 from app.security.credential_vault import CredentialVault
 
 
 class CredentialVaultCandidateTests(unittest.TestCase):
+    def test_browser_agent_unlocks_vault_once_per_execution(self):
+        agent = BrowserUseAgent.__new__(BrowserUseAgent)
+        agent._vault = None
+        vault = object()
+
+        with patch(
+            "app.browser.browser_use_agent.CredentialVault.unlock_from_terminal",
+            return_value=vault,
+        ) as unlock:
+            self.assertIs(agent._get_vault(), vault)
+            self.assertIs(agent._get_vault(), vault)
+
+        unlock.assert_called_once_with()
+
     def test_default_login_candidates_round_trip_encrypted_vault(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "credentials.bin"
