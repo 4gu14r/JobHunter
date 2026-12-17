@@ -6,6 +6,55 @@ from typing import Any
 from app.ai.gemini import GeminiClient
 
 
+REQUIRED_FIELDS = {
+    "is_job_opportunity",
+    "confidence",
+    "company",
+    "position",
+    "location",
+    "salary",
+    "employment_type",
+    "requirements",
+    "benefits",
+    "application_url",
+    "application_deadline",
+    "summary",
+    "missing_information",
+}
+
+
+def validate_analysis_result(result: dict[str, Any]) -> dict[str, Any]:
+    """Validate the model contract without inventing missing vacancy facts."""
+    missing = REQUIRED_FIELDS - result.keys()
+    if missing:
+        raise ValueError(
+            "A resposta do Gemini não contém campos obrigatórios: "
+            + ", ".join(sorted(missing))
+        )
+
+    if not isinstance(result["is_job_opportunity"], bool):
+        raise ValueError("is_job_opportunity deve ser booleano.")
+    if not isinstance(result["confidence"], (int, float)) or isinstance(
+        result["confidence"], bool
+    ) or not 0 <= result["confidence"] <= 100:
+        raise ValueError("confidence deve ser um número entre 0 e 100.")
+
+    for field in ("requirements", "benefits", "missing_information"):
+        if not isinstance(result[field], list):
+            raise ValueError(f"{field} deve ser uma lista.")
+
+    for field in (
+        "company", "position", "location", "salary", "employment_type",
+        "application_url", "application_deadline",
+    ):
+        if result[field] is not None and not isinstance(result[field], str):
+            raise ValueError(f"{field} deve ser texto ou nulo.")
+    if not isinstance(result["summary"], str):
+        raise ValueError("summary deve ser texto.")
+
+    return result
+
+
 class VacancyAnalyzer:
     def __init__(self) -> None:
         self.gemini = GeminiClient()
@@ -84,4 +133,4 @@ CONTEÚDO:
         if not isinstance(result, dict):
             raise ValueError("A resposta do Gemini não é um objeto JSON.")
 
-        return result
+        return validate_analysis_result(result)

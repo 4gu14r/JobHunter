@@ -147,19 +147,25 @@ class GmailConnector:
         if not 1 <= max_results <= 100:
             raise ValueError("max_results deve estar entre 1 e 100.")
 
-        response = (
-            self._get_service()
-            .users()
-            .messages()
-            .list(
+        service = self._get_service()
+        messages: list[dict[str, str]] = []
+        page_token = None
+
+        while len(messages) < max_results:
+            page_size = min(100, max_results - len(messages))
+            request = service.users().messages().list(
                 userId="me",
                 q=query,
-                maxResults=max_results,
+                maxResults=page_size,
+                **({"pageToken": page_token} if page_token else {}),
             )
-            .execute()
-        )
+            response = request.execute()
+            messages.extend(response.get("messages", []))
+            page_token = response.get("nextPageToken")
+            if not page_token or not response.get("messages"):
+                break
 
-        return response.get("messages", [])
+        return messages[:max_results]
 
     def list_recent_messages(self, query="newer_than:30d", max_results=100):
         """Lista metadados de mensagens, sem acessar corpos ou anexos."""
