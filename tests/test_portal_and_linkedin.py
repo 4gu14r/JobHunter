@@ -3,6 +3,7 @@ import unittest
 from app.applications.portal_status import (
     REGISTERED_IN_PROGRESS,
     SUBMITTED_CONFIRMED,
+    VACANCY_CLOSED,
     classify_report,
     classify_senior_history,
     identify_portal,
@@ -46,6 +47,12 @@ class SeniorStatusTests(unittest.TestCase):
         self.assertEqual(registered, REGISTERED_IN_PROGRESS)
         self.assertEqual(done, SUBMITTED_CONFIRMED)
         self.assertTrue(should_skip_new_application(registered))
+
+    def test_closed_vacancy_is_terminal_and_not_a_submission_failure(self):
+        self.assertEqual(
+            classify_report("A vaga está encerrada e não aceita mais candidaturas."),
+            VACANCY_CLOSED,
+        )
 
     def test_portals(self):
         self.assertEqual(identify_portal(G4F), "senior")

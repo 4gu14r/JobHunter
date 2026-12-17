@@ -24,6 +24,7 @@ _BLOCKING = {
     "in_progress",
     "needs_review",
     "draft_saved",
+    "vacancy_closed",
 }
 
 

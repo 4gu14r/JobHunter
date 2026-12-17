@@ -13,6 +13,7 @@ REGISTERED_IN_PROGRESS = "registered_in_progress"
 SUBMITTED_CONFIRMED = "submitted_confirmed"
 DRAFT = "draft_in_progress"
 UNCONFIRMED = "finished_without_submission_confirmation"
+VACANCY_CLOSED = "vacancy_closed"
 
 _ALREADY_SENT = {
     REGISTERED_IN_PROGRESS,
@@ -73,6 +74,19 @@ def classify_senior_history(
 def classify_report(report: str) -> str:
     text = (report or "").casefold()
 
+    if any(
+        term in text
+        for term in (
+            "vaga encerrada",
+            "vaga não está mais disponível",
+            "não aceita mais candidaturas",
+            "candidaturas não são mais aceitas",
+            "position has been filled",
+            "no longer accepting applications",
+            "job is closed",
+        )
+    ):
+        return VACANCY_CLOSED
     if re.search(r"captcha|recaptcha|hcaptcha", text):
         return "captcha_required"
     if any(

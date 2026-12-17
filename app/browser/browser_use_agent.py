@@ -915,8 +915,8 @@ SEGURANÇA:
 
 RELATÓRIO PARA O PENSADOR E PARA O SQLITE:
 Comece com exatamente:
-STATUS: submitted_confirmed, registered_in_progress, needs_intervention,
-draft_saved, in_progress, uncertain ou failed.
+	STATUS: submitted_confirmed, registered_in_progress, needs_intervention,
+	draft_saved, in_progress, vacancy_closed, uncertain ou failed.
 Depois informe:
 CAPTCHA_DETECTED: YES ou NO
 CREDENTIALS_ACTION: SAVE, KEEP ou NONE
@@ -997,7 +997,7 @@ suposição nem apenas um resumo do plano. Responda em português.
             match = re.search(
                 r"(?im)^STATUS\s*:\s*"
                 r"(submitted_confirmed|registered_in_progress|needs_intervention|"
-                r"draft_saved|in_progress|uncertain|failed)\b",
+                r"draft_saved|in_progress|vacancy_closed|uncertain|failed)\b",
                 report,
             )
             status = match.group(1).lower() if match else "uncertain"
@@ -1020,4 +1020,3 @@ suposição nem apenas um resumo do plano. Responda em português.
                     active_agent.close_sync()
                 except Exception:
                     pass
-

@@ -242,6 +242,12 @@ def diagnose_application_result(
             event_type = "failure"
             suggested_action = "Validar o link direto e a identificação da vaga antes de navegar pelo portal geral."
             default_reason = "A vaga não foi localizada no portal."
+        elif status == "vacancy_closed":
+            reason_code = "vacancy_closed"
+            stage = "vacancy_validation"
+            event_type = "skipped"
+            suggested_action = "Não tentar novamente sem um novo link ou evidência de reabertura."
+            default_reason = "A vaga está encerrada ou não aceita novas candidaturas."
         elif status == "needs_intervention":
             reason_code = "intervention_required"
             stage = "manual_intervention"
