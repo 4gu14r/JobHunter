@@ -25,6 +25,7 @@ pyasn1==0.6.5
 pyasn1_modules==0.4.2
 pycparser==3.12
 pydantic==2.14.3
+pydantic-ai==2.82.0
 pydantic_core==2.50.4
 pyparsing==3.3.3
 python-dotenv==1.2.4

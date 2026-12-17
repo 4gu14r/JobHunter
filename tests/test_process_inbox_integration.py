@@ -48,6 +48,7 @@ class FakeGmail:
             "links": [{"url": "https://jobs.example.com/vacancy/42"}],
         }
         self.content_requests = []
+        self.trashed_messages = []
 
     def list_recent_messages(self, query, max_results):
         return [{key: self.message[key] for key in (
@@ -57,6 +58,9 @@ class FakeGmail:
     def get_message_content(self, message_id):
         self.content_requests.append(message_id)
         return dict(self.message)
+
+    def trash_message(self, message_id):
+        self.trashed_messages.append(message_id)
 
 
 class FakeAnalyzer:
@@ -92,6 +96,7 @@ class ProcessInboxIntegrationTests(unittest.TestCase):
             )
 
             self.assertEqual(gmail.content_requests, ["gmail-integration-1"])
+            self.assertEqual(gmail.trashed_messages, ["gmail-integration-1"])
             self.assertEqual(len(analyzer.requests), 1)
             self.assertEqual(
                 repository.queue_stats(),
