@@ -19,10 +19,8 @@ from app.email.gmail import GmailConnector
 from app.ai.vacancy_analyzer import VacancyAnalyzer
 from app.ai.local_filter import classify_email
 from app.database.repository import JobHunterRepository
-from app.email.links import choose_application_url
-from app.applications.routing import decide_application
 
-REQUEST_INTERVAL = 8
+REQUEST_INTERVAL = 5
 MAX_ATTEMPTS = 5
 
 
@@ -77,7 +75,7 @@ def local_filter_result(reason):
     }
 
 
-def process_pending_applications(repository, limit: int = 1, confirm_message_id: str | None = None) -> None:
+def process_pending_applications(repository, limit: int = 1) -> None:
     """Apply queued vacancies one at a time; never replay interrupted submissions."""
     from app.browser.browser_use_agent import BrowserUseAgent
 
@@ -99,41 +97,39 @@ def process_pending_applications(repository, limit: int = 1, confirm_message_id:
         company = item.get("company") or "Empresa não identificada"
         position = item.get("position") or "Cargo não identificado"
 
-        logging.info("Iniciando candidatura: %s | %s", company, position)
-        decision = decide_application(
+        # Uma mesma vaga pode chegar por alertas/e-mails diferentes. A chave
+        # message_id impede apenas o mesmo e-mail de ser processado duas vezes;
+        # por isso, a URL canônica também precisa ser verificada no worker.
+        prior_status = repository.blocking_status_for_url(
             item["application_url"],
-            prior_status=repository.blocking_status_for_url(
-                item["application_url"], message_id
-            ),
+            exclude_message_id=message_id,
         )
-        if decision["action"] == "skip_duplicate":
+        if prior_status is not None:
+            duplicate_report = (
+                "STATUS: needs_review\n"
+                "DUPLICATE_APPLICATION_URL: YES\n"
+                "Pendências: Já existe outro registro para a mesma URL canônica "
+                f"com status {prior_status}. Nenhuma ação de navegador foi iniciada. "
+                "Consultar o registro original antes de qualquer nova tentativa."
+            )
             repository.finish_application(
                 message_id,
-                decision["status"] if decision["status"] in {
-                    "registered_in_progress", "submitted_confirmed",
-                    "needs_review", "draft_saved",
-                } else "registered_in_progress",
-                report=decision["reason"],
+                "needs_review",
+                report=duplicate_report,
             )
-            logging.info("Candidatura não reenviada: %s", decision["reason"])
+            logging.warning(
+                "Candidatura duplicada bloqueada: %s | %s | registro existente: %s",
+                company,
+                position,
+                prior_status,
+            )
             processed += 1
             continue
 
-        if confirm_message_id != message_id:
-            logging.error(
-                "Envio bloqueado. A próxima vaga é %s | %s | %s. "
-                "Rode scripts/preview_next.py e só então repita com "
-                "--confirm-message-id %s",
-                company,
-                position,
-                item["application_url"],
-                message_id,
-            )
-            break
-
+        logging.info("Iniciando candidatura: %s | %s", company, position)
         if not repository.mark_application_processing(message_id):
-            logging.info(
-                "Candidatura já assumida por outra execução; não será processada novamente: %s",
+            logging.warning(
+                "Candidatura %s não foi assumida por este worker; ignorando.",
                 message_id,
             )
             processed += 1
@@ -142,9 +138,13 @@ def process_pending_applications(repository, limit: int = 1, confirm_message_id:
         try:
             if agent is None:
                 agent = BrowserUseAgent()
+            # O pensador recebe padrões agregados do SQLite para evitar repetir
+            # estratégias que já falharam neste portal.
+            failure_insights = repository.application_failure_insights(limit=10)
             outcome = agent.apply_to_vacancy(
                 item["application_url"],
                 item["result"],
+                failure_insights=failure_insights,
             )
             status = outcome.get("status", "uncertain")
             report = outcome.get("report", "")
@@ -172,7 +172,7 @@ def process_pending_applications(repository, limit: int = 1, confirm_message_id:
     logging.info("Estado da fila de candidaturas: %s", repository.application_stats())
 
 
-def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled=False, application_limit=1, confirm_message_id=None):
+def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled=False, application_limit=1):
     recovered = repository.recover_interrupted()
 
     if recovered:
@@ -213,7 +213,7 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
 
         if not repository.mark_processing(message_id):
             logging.info(
-                "Mensagem já assumida por outra execução; não será analisada novamente: %s",
+                "Mensagem %s já foi assumida por outro worker; ignorando.",
                 message_id,
             )
             continue
@@ -254,13 +254,19 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
                 sender=message["sender"],
                 body=message["body"],
             )
-            result["application_url"] = choose_application_url(
-                result.get("application_url"),
-                message.get("links"),
-                message.get("body") or "",
-            )
 
             repository.complete(message, result)
+
+            # A análise e o resultado já estão persistidos no SQLite. Só agora
+            # mover a mensagem para a Lixeira; falha no Gmail não desfaz a análise.
+            try:
+                gmail.trash_message(message_id)
+                logging.info("E-mail analisado movido para a Lixeira: %s", message_id)
+            except Exception:
+                logging.exception(
+                    "Análise salva, mas não foi possível mover o e-mail %s para a Lixeira.",
+                    message_id,
+                )
 
             if result.get("is_job_opportunity") is True:
                 logging.info(
@@ -300,11 +306,14 @@ def process_cycle(gmail, analyzer, repository, query, max_results, apply_enabled
     logging.info("Estado da fila de e-mails: %s", repository.queue_stats())
 
     if apply_enabled:
-        process_pending_applications(
-            repository,
-            limit=application_limit,
-            confirm_message_id=confirm_message_id,
-        )
+        recovered_opportunities = repository.enqueue_existing_opportunities()
+        if recovered_opportunities:
+            logging.info(
+                "Oportunidades anteriormente analisadas recuperadas: %s",
+                recovered_opportunities,
+            )
+
+        process_pending_applications(repository, limit=application_limit)
     else:
         logging.info(
             "Candidaturas aguardando execução: %s. Use --apply para iniciar.",
@@ -333,9 +342,20 @@ def main():
         help="Máximo de candidaturas por ciclo (padrão: 1).",
     )
     parser.add_argument(
-        "--confirm-message-id",
-        default="",
-        help="Id do e-mail mostrado por scripts/preview_next.py. Sem isto, --apply não abre o navegador.",
+        "--show-application-logs",
+        action="store_true",
+        help="Mostra o histórico de eventos das candidaturas no SQLite.",
+    )
+    parser.add_argument(
+        "--show-failure-insights",
+        action="store_true",
+        help="Agrupa erros e intervenções recorrentes por portal e motivo.",
+    )
+    parser.add_argument(
+        "--log-limit",
+        type=int,
+        default=30,
+        help="Quantidade máxima de eventos exibidos (padrão: 30).",
     )
 
     args = parser.parse_args()
@@ -348,6 +368,54 @@ def main():
 
     if args.application_limit < 1:
         parser.error("--application-limit deve ser maior que zero.")
+    if args.log_limit < 1:
+        parser.error("--log-limit deve ser maior que zero.")
+
+    if args.show_application_logs or args.show_failure_insights:
+        repository = JobHunterRepository()
+
+        if args.show_application_logs:
+            events = repository.list_application_logs(limit=args.log_limit)
+            print("\n=== HISTÓRICO DE CANDIDATURAS ===")
+            if not events:
+                print("Ainda não existem eventos registrados.")
+            for event in events:
+                print(
+                    f"[{event['created_at']}] {event['company'] or 'Empresa desconhecida'}"
+                    f" | {event['position'] or 'Cargo desconhecido'}"
+                )
+                print(
+                    f"  Resultado: {event['status']} | Etapa: {event['stage']}"
+                    f" | Código: {event['reason_code']}"
+                )
+                print(f"  Motivo: {event['reason']}")
+                if event["portal_host"]:
+                    print(f"  Portal: {event['portal_host']}")
+                if event["error_type"]:
+                    print(f"  Erro técnico: {event['error_type']}")
+                if event["error_message"]:
+                    print(f"  Detalhe: {event['error_message']}")
+                if event["evidence"]:
+                    print(f"  Evidência: {event['evidence']}")
+                if event["suggested_action"]:
+                    print(f"  Próxima ação: {event['suggested_action']}")
+                print()
+
+        if args.show_failure_insights:
+            insights = repository.application_failure_insights(limit=args.log_limit)
+            print("\n=== PADRÕES DE FALHA / INTERVENÇÃO ===")
+            if not insights:
+                print("Ainda não existem falhas ou intervenções registradas.")
+            for insight in insights:
+                portal = insight["portal_host"] or "portal não identificado"
+                print(
+                    f"{portal} | {insight['reason_code']} | "
+                    f"{insight['occurrences']} ocorrência(s) | "
+                    f"última: {insight['last_seen']}"
+                )
+                print(f"  Próxima ação: {insight['suggested_action']}")
+
+        return
 
     if os.getenv("JOBHUNTER_ALLOW_GEMINI", "").lower() != "true":
         parser.error("Configure JOBHUNTER_ALLOW_GEMINI=true no arquivo .env.")
@@ -370,7 +438,6 @@ def main():
                 args.max_results,
                 apply_enabled=args.apply,
                 application_limit=args.application_limit,
-                confirm_message_id=args.confirm_message_id or None,
             )
         except KeyboardInterrupt:
             logging.info("JobHunter encerrado.")

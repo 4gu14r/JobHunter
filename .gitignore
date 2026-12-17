@@ -57,3 +57,6 @@ backups/
 *.pdf
 *.doc
 *.docx
+
+# Ambiente isolado do SDK Stagehand (websockets 16.x)
+.venv-stagehand/

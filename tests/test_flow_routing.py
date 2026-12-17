@@ -86,21 +86,20 @@ class QueueIntegrationTests(unittest.TestCase):
             repo.enqueue([first, second])
             repo.mark_processing("m1")
             repo.complete(first, result)
+            repo.mark_application_processing("m1")
             repo.finish_application(
                 "m1", "registered_in_progress", report="Em andamento em 06/12/2026"
             )
             repo.mark_processing("m2")
             repo.complete(second, result)
 
-            item = repo.next_pending_application()
-            self.assertEqual(item["message_id"], "m2")
-            prior = repo.blocking_status_for_url(G4F, "m2")
-            self.assertEqual(prior, "registered_in_progress")
-            plan = decide_application(item["application_url"], prior_status=prior)
-            self.assertEqual(plan["action"], "skip_duplicate")
-            repo.finish_application("m2", "registered_in_progress", report=plan["reason"])
+            # A URL já registrada é descartada na própria fila, sem criar
+            # uma segunda candidatura pendente que possa ser executada.
             self.assertIsNone(repo.next_pending_application())
-            self.assertEqual(repo.application_stats()["registered_in_progress"], 2)
+            events = repo.list_application_logs(message_id="m2", limit=5)
+            self.assertEqual(events[0]["reason_code"], "duplicate_application_url")
+            self.assertEqual(events[0]["status"], "skipped")
+            self.assertEqual(repo.application_stats()["registered_in_progress"], 1)
 
 
 if __name__ == "__main__":
